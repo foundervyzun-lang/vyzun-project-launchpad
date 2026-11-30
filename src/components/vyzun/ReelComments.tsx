@@ -8,6 +8,7 @@ import { ChatAvatar } from "@/components/vyzun/ChatAvatar";
 import { supabase } from "@/integrations/supabase/client";
 import { postReelComment } from "@/lib/message-safety.functions";
 import { BLOCKED_WORDS_MESSAGE, containsBlockedWords } from "@/lib/safety";
+import { sanitizeText } from "@/lib/sanitize";
 
 type Comment = { id: string; body: string; user_id: string; created_at: string; username?: string | undefined; avatar_url?: string | null | undefined; status?: "sending" | undefined };
 
@@ -39,7 +40,7 @@ export function ReelComments({ reelId, userId, username, avatarUrl, creatorId, o
   });
 
   async function submit() {
-    const body = draft.trim();
+    const body = sanitizeText(draft, 300);
     if (!body || !reelId) return;
     if (!userId) { onSignIn(); return; }
     if (containsBlockedWords(body)) { setError(BLOCKED_WORDS_MESSAGE); return; }

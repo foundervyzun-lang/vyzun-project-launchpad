@@ -19,7 +19,7 @@ export function ReelCommerce({ open, onClose }: { open: boolean; onClose: () => 
     return () => { current = false; };
   }, [open]);
   if (!open) return null;
-  return <div className="fixed inset-0 z-[60] flex items-end bg-background/80 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Creator affiliate products">
+  return <div className="fixed inset-0 z-[60] flex items-end bg-background/80" role="dialog" aria-modal="true" aria-label="Creator affiliate products">
     <section className="mx-auto max-h-[80dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-glass-border bg-background p-5 pb-24">
       <header className="flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><ShoppingBag className="h-5 w-5 text-cyan" />Creator picks</h2><Button variant="ghost" size="icon" onClick={onClose} aria-label="Close products"><X /></Button></header>
       <p className="mt-2 text-xs text-muted-foreground">Affiliate links · eligible creators can earn 5–20% commission. Actual rates vary by product.</p>

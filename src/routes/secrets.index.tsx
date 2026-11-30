@@ -160,7 +160,7 @@ function SecretsPage() {
   return (
       <div className="pb-28">
       {framingImage && <MediaFramer url={framingImage} kind="image" aspect={1} onClose={() => setFramingImage(null)} onApply={f => { void applyPostFraming(f); }} />}
-      <header className="sticky top-0 z-30 bg-background/75 px-5 py-4 backdrop-blur-md">
+      <header className="sticky top-0 z-30 bg-background/75 px-5 py-4">
         <div className="flex items-center justify-between">
           <h1 className="font-display text-2xl font-bold tracking-tight">
             <span aria-hidden>👻 </span>SECRETS
@@ -242,7 +242,7 @@ function SecretsPage() {
                       if (fileRef.current) fileRef.current.value = "";
                     }}
                     aria-label="Remove photo"
-                    className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full border border-glass-border bg-background/80 backdrop-blur tap active:tap-active"
+                    className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full border border-glass-border bg-background/80 tap active:tap-active"
                   >
                     <X className="h-4 w-4" />
                   </button>

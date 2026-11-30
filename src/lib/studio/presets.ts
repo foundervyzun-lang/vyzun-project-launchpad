@@ -1,4 +1,5 @@
 /** Reel studio presets and client-side validation. Browser-safe, no DOM access. */
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, validateImageFile, validateVideoFile } from "@/lib/sanitize";
 
 export const DURATIONS = [15, 30, 60] as const;
 export type MaxDuration = (typeof DURATIONS)[number];
@@ -39,8 +40,7 @@ export const HASHTAG_SUGGESTIONS = ["#vyzun", "#auracheck", "#campuslife", "#vib
 export const MAX_CAPTION = 500;
 export const MAX_HASHTAGS = 10;
 export const MAX_TAGS = 10;
-export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
-export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+export { MAX_VIDEO_BYTES, MAX_IMAGE_BYTES };
 export const IMAGE_SEGMENT_SECONDS = 3;
 
 export function extractHashtags(caption: string): string[] {
@@ -60,9 +60,9 @@ export function normalizeUsername(raw: string): string | null {
 }
 
 export function validateMediaFile(file: { type: string; size: number }): string | null {
-  if (file.type.startsWith("video/")) return file.size > MAX_VIDEO_BYTES ? "Videos must be 100 MB or smaller." : null;
-  if (file.type.startsWith("image/")) return file.size > MAX_IMAGE_BYTES ? "Photos must be 15 MB or smaller." : null;
-  return "Only videos and photos can be imported.";
+  if (file.type.startsWith("video/")) return validateVideoFile(file);
+  if (file.type.startsWith("image/")) return validateImageFile(file);
+  return "Only MP4/WebM/MOV videos and JPEG/PNG/WebP images are supported.";
 }
 
 /** Seconds still available on the timer after the recorded segments. */

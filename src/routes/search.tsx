@@ -10,6 +10,7 @@ import { addSearch, readSearches, writeSearches } from "@/lib/search-history";
 import { VibeWithButton } from "@/components/vyzun/VibeWithButton";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { useT } from "@/lib/vyzun-store";
+import { sanitizeSearchQuery } from "@/lib/sanitize";
 
 export const Route = createFileRoute("/search")({
   head: () => ({ meta: [
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/search")({
 });
 
 /** Strip characters that would act as wildcards or filter syntax. */
-const clean = (q: string) => q.trim().replace(/^[@#]/, "").replace(/[%_,()*\\]/g, "").slice(0, 40);
+const clean = (q: string) => sanitizeSearchQuery(q.trim().replace(/^[@#]/, ""), 40);
 
 function useTrending() {
   return useQuery({

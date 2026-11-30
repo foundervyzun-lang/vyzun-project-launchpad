@@ -9,7 +9,7 @@ export type LegalSection = { heading: string; body: ReactNode };
 export function LegalPage({ title, updated, intro, sections }: { title: string; updated: string; intro: string; sections: LegalSection[] }) {
   return (
     <div className="min-h-screen pb-28">
-      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-glass-border bg-background/85 px-5 py-4 backdrop-blur-md">
+      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-glass-border bg-background/85 px-5 py-4">
         <Link to="/profile" search={{ u: undefined }} aria-label="Back" className="tap active:tap-active">
           <ArrowLeft className="h-5 w-5" />
         </Link>

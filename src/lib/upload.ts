@@ -1,11 +1,14 @@
 import { supabase } from "@/integrations/supabase/client";
 
 /**
- * Uploads a file to a private bucket with real progress events.
- * Uses a one-time signed upload link (folder rules are checked when it's created),
- * then streams the file with XHR so the UI can show a live progress bar.
+ * Direct-to-cloud streaming upload with real-time progress events.
+ * Streams the raw File/Blob binary straight to Cloud Storage CDN via signed upload URL
+ * without loading video bytes into JS memory (no FileReader/arrayBuffer/canvas re-encoding).
  */
 export async function uploadWithProgress(bucket: string, path: string, blob: Blob, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<void> {
+  if (!path || path.includes("..") || path.includes("\\") || path.startsWith("/")) {
+    throw new Error("invalid_upload_path");
+  }
   const signed = await supabase.storage.from(bucket).createSignedUploadUrl(path);
   if (signed.error || !signed.data?.signedUrl) throw signed.error ?? new Error("upload_link_failed");
   const url = signed.data.signedUrl;
@@ -13,7 +16,7 @@ export async function uploadWithProgress(bucket: string, path: string, blob: Blo
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
     xhr.setRequestHeader("content-type", blob.type || "application/octet-stream");
-    xhr.setRequestHeader("cache-control", "max-age=3600");
+    xhr.setRequestHeader("cache-control", "public, max-age=31536000, immutable");
     xhr.setRequestHeader("x-upsert", "false");
     const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
     if (key) xhr.setRequestHeader("apikey", key);

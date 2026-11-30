@@ -43,7 +43,7 @@ export function PrimeSheet({ open, onClose }: { open: boolean; onClose: () => vo
   if (!open) return null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="VYZUN Platinum Pass" className="fixed inset-0 z-50 flex items-end bg-background/60 backdrop-blur-sm">
+    <div role="dialog" aria-modal="true" aria-label="VYZUN Platinum Pass" className="fixed inset-0 z-50 flex items-end bg-background/60">
       <div className="glass-card max-h-[85vh] w-full overflow-y-auto rounded-b-none p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold">

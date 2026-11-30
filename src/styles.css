@@ -184,7 +184,6 @@
   background: linear-gradient(color-mix(in oklab, var(--background) 88%, var(--vz-violet)), color-mix(in oklab, var(--background) 88%, var(--vz-violet))) padding-box, var(--gradient-secret) border-box;
   color: var(--foreground);
   border: 1.5px solid transparent;
-  backdrop-filter: blur(14px);
   box-shadow: 0 0 14px -4px var(--vz-magenta);
 }
 .secret-link-copy:hover { filter: brightness(1.15); box-shadow: 0 0 18px -4px var(--vz-magenta), var(--glow-neon); }
@@ -235,10 +234,9 @@
 
 @utility glass-card {
   background-image: var(--gradient-surface);
-  background-color: var(--glass);
+  background-color: rgba(15, 10, 30, 0.88);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-xl);
-  backdrop-filter: blur(14px);
   box-shadow: var(--glow-neon);
 }
 
@@ -565,7 +563,6 @@
   background: linear-gradient(160deg, var(--aura-glass-top), var(--aura-glass-bottom));
   border: 1px solid var(--aura-glass-edge);
   box-shadow: inset 0 1px 0 var(--aura-glass-edge), 0 14px 26px -12px var(--aura-shadow-deep), 0 2px 6px -2px var(--aura-shadow-deep);
-  backdrop-filter: blur(14px) saturate(150%);
 }
 .aura-mood {
   background: linear-gradient(120deg, color-mix(in oklab, var(--aura-rose) 16%, transparent), color-mix(in oklab, var(--aura-violet) 12%, transparent));
@@ -656,7 +653,7 @@
 .rv-ring-btn:hover { filter: brightness(1.15); }
 .rv-ring-btn:active { transform: scale(0.94); }
 .rv-divider { width: 1px; height: 28px; background: var(--rv-glass-edge); }
-.rv-tabs { background: var(--rv-glass); border: 1px solid var(--rv-glass-edge); backdrop-filter: blur(12px); }
+.rv-tabs { background: rgba(15, 10, 30, 0.88); border: 1px solid var(--rv-glass-edge); transform: translate3d(0, 0, 0); }
 .rv-tab { position: relative; height: 36px; border-radius: 9999px; border: 1.5px solid var(--rv-glass-edge); color: var(--rv-fg); font-weight: 700; transition: background 200ms ease, box-shadow 200ms ease; }
 .rv-tab[aria-pressed="true"] {
   border-color: transparent;
@@ -703,8 +700,9 @@
 .rv-pause-flash { animation: rv-pause-flash 700ms ease both; }
 @keyframes rv-pause-flash { 0% { opacity: 0; transform: scale(.8); } 30% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
 
-/* Glass bottom navigation */
-.nav-glass { border-radius: 0; background: color-mix(in oklab, var(--background) 72%, transparent); backdrop-filter: blur(20px) saturate(160%); border-top: 1px solid var(--glass-border); box-shadow: 0 -10px 30px -18px oklch(0.55 0.25 300 / 45%); }
+/* 60fps GPU-composited bottom navigation (zero backdrop-filter blur) */
+.nav-glass { border-radius: 0; background: rgba(15, 10, 30, 0.92); border-top: 1px solid var(--glass-border); box-shadow: 0 -10px 30px -18px oklch(0.55 0.25 300 / 45%); transform: translate3d(0, 0, 0); }
+.theme-light .nav-glass { background: oklch(0.98 0.008 290 / 95%); }
 .nav-active-tile { border: 2px solid transparent; background: linear-gradient(var(--background), var(--background)) padding-box, var(--rv-ring) border-box; box-shadow: 0 0 16px -2px color-mix(in oklab, var(--rv-magenta) 70%, transparent), 0 0 18px -6px var(--rv-cyan); }
 .nav-underline { height: 3px; border-radius: 9999px; background: var(--rv-line); box-shadow: 0 0 8px var(--rv-magenta); }
 
@@ -744,8 +742,8 @@
 :root { --studio-white: oklch(0.99 0.004 280); --studio-muted: var(--rv-muted); }
 .studio-shell { background: var(--rv-bg); color: var(--rv-fg); }
 .studio-top { padding-top: max(12px, env(safe-area-inset-top)); background: linear-gradient(color-mix(in oklab, var(--rv-bg) 75%, transparent), transparent); }
-.studio-bottom { background: color-mix(in oklab, var(--rv-bg) 88%, transparent); backdrop-filter: blur(16px); border-top: 1px solid var(--rv-glass-edge); }
-.studio-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9999px; background: var(--rv-glass); border: 1px solid var(--rv-glass-edge); color: var(--rv-fg); backdrop-filter: blur(12px); transition: transform 150ms ease, filter 150ms ease; }
+.studio-bottom { background: rgba(15, 10, 30, 0.92); border-top: 1px solid var(--rv-glass-edge); transform: translate3d(0, 0, 0); }
+.studio-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9999px; background: rgba(15, 10, 30, 0.88); border: 1px solid var(--rv-glass-edge); color: var(--rv-fg); transition: transform 150ms ease, filter 150ms ease; }
 .studio-icon svg { width: 20px; height: 20px; }
 .studio-icon:active { transform: scale(0.92); }
 .studio-icon:disabled { opacity: .45; }
@@ -753,7 +751,7 @@
 .studio-icon-lg { width: 48px; height: 48px; border-radius: 14px; }
 .studio-icon-sm { width: 30px; height: 30px; }
 .studio-icon-sm svg { width: 14px; height: 14px; }
-.studio-pill, .studio-panel { background: var(--rv-glass); border: 1px solid var(--rv-glass-edge); backdrop-filter: blur(12px); color: var(--rv-fg); }
+.studio-pill, .studio-panel { background: rgba(15, 10, 30, 0.88); border: 1px solid var(--rv-glass-edge); color: var(--rv-fg); }
 .studio-chip { border: 1.5px solid var(--rv-glass-edge); background: var(--rv-glass); color: var(--rv-fg); transition: background 150ms ease, box-shadow 150ms ease; }
 .studio-chip:disabled { opacity: .45; }
 .studio-chip[aria-checked="true"], .studio-chip[aria-pressed="true"] { border-color: transparent; background: linear-gradient(var(--rv-bg), var(--rv-bg)) padding-box, var(--rv-ring) border-box; box-shadow: 0 0 12px -3px var(--rv-magenta); }
@@ -803,15 +801,15 @@
 
 /* Compact frosted-glass action pills on Reels */
 .rv-pill { position: relative; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 9999px;
-  background: color-mix(in oklab, oklch(0.15 0.02 300) 38%, transparent); backdrop-filter: blur(14px) saturate(150%);
-  border: 1px solid color-mix(in oklab, var(--vz-brand-pink) 35%, oklch(1 0 0 / 18%)); transition: transform 120ms ease; contain: layout paint; }
+  background: rgba(15, 10, 30, 0.88);
+  border: 1px solid color-mix(in oklab, var(--vz-brand-pink) 35%, oklch(1 0 0 / 18%)); transition: transform 120ms ease; contain: layout paint; transform: translate3d(0, 0, 0); }
 .rv-pill svg { width: 21px; height: 21px; stroke: url(#vz-brand-grad); filter: drop-shadow(0 0 4px color-mix(in oklab, var(--vz-brand-pink) 65%, transparent)); }
 .rv-pill:active { transform: scale(0.88); }
 .rv-pill[aria-pressed="true"] { background: var(--gradient-brand); box-shadow: var(--glow-brand); border-color: transparent; }
 .rv-pill[aria-pressed="true"] svg { stroke: oklch(1 0 0); fill: oklch(1 0 0); }
 .rv-pill-count { font-size: 11px; font-weight: 700; color: oklch(0.98 0 0); font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px oklch(0 0 0 / 60%); }
 .rv-mini-play { width: 32px; height: 32px; border-radius: 9999px; display: grid; place-items: center; color: oklch(1 0 0);
-  background: oklch(0 0 0 / 28%); backdrop-filter: blur(8px); border: 1px solid oklch(1 0 0 / 22%); }
+  background: rgba(15, 10, 30, 0.82); border: 1px solid oklch(1 0 0 / 22%); transform: translate3d(0, 0, 0); }
 .rv-mini-play svg { width: 14px; height: 14px; fill: currentColor; }
 .rv-mini-play-fade { animation: rv-mini-fade 380ms ease forwards; }
 @keyframes rv-mini-fade { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.25); } }
@@ -843,12 +841,16 @@ body:has(.studio-shell) nav[aria-label="Primary"], body:has(.vz-chat-thread) nav
 .vz-messages:has(.vz-chat-thread) { padding-bottom: 0; }
 .vz-chat-thread .vz-sticky-head { position: sticky; top: 0; z-index: 20; background: var(--background); padding-block: .5rem; }
 
-/* ===== Performance pass: no live blur behind scrolling content; solid frosted tints instead ===== */
-.glass-card, .rv-audio, .rv-tabs, .studio-icon, .studio-pill, .studio-panel, .secret-link-copy, .aura-glass { backdrop-filter: none; }
-.glass-card { background-color: color-mix(in oklab, var(--background) 82%, var(--vz-brand-purple) 6%); }
-.rv-audio, .rv-tabs { background: oklch(0.12 0.03 300 / 62%); }
-.nav-glass { backdrop-filter: none; background: color-mix(in oklab, var(--background) 92%, var(--vz-brand-purple) 6%); }
-.rv-stage main > section { contain: layout paint; }
+/* ===== 60fps GPU-composited surfaces (zero backdrop-filter blur anywhere) ===== */
+.theme-light .glass-card { background-color: color-mix(in oklab, var(--background) 92%, var(--vz-brand-purple) 4%); }
+.rv-audio, .rv-tabs { background: rgba(15, 10, 30, 0.88); transform: translate3d(0, 0, 0); }
+.rv-slide-gpu, .rv-stage main > section { contain: layout paint; transform: translate3d(0, 0, 0); }
+.rv-buffer-pulse {
+  background: linear-gradient(110deg, transparent 25%, rgba(168, 85, 247, 0.18) 50%, transparent 75%);
+  background-size: 200% 100%;
+  animation: vz-shimmer 0.9s linear infinite;
+  transform: translate3d(0, 0, 0);
+}
 /* Shimmer skeletons */
 .vz-shimmer { display: block; background: linear-gradient(100deg, var(--muted) 30%, color-mix(in oklab, var(--muted) 60%, var(--vz-brand-purple) 25%) 50%, var(--muted) 70%); background-size: 200% 100%; animation: vz-shimmer 1.1s linear infinite; }
 @keyframes vz-shimmer { to { background-position: -200% 0; } }

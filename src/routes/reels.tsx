@@ -14,6 +14,7 @@ import { ReelShareSheet } from "@/components/vyzun/ReelShareSheet";
 import { ActionDialog } from "@/components/vyzun/ActionDialog";
 import { withSponsoredSlots } from "@/lib/reel-ad-engine";
 import { useReelFeed, type ReelCategory } from "@/lib/reel-feed";
+import { prefetchNextVideos, prefetchReelFeed } from "@/lib/prefetch";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -237,8 +238,16 @@ function ReelsPage() {
   const activeIdx = Math.max(0, reels.findIndex(r => r.id === activeId));
   const mediaFor = (id: string): SlideMedia => {
     const i = reels.findIndex(r => r.id === id);
-    return i === activeIdx ? "play" : i === activeIdx + 1 ? "preload" : "poster";
+    if (i === activeIdx) return "play";
+    if (i === activeIdx + 1) return "preload";
+    if (i === activeIdx - 1) return "prev";
+    return "poster";
   };
+
+  // Predictively warm the next 2 video streams via HTTP Range requests for sub-100ms starts.
+  useEffect(() => {
+    prefetchNextVideos([reels[activeIdx + 1]?.video_url, reels[activeIdx + 2]?.video_url]);
+  }, [activeIdx, reels]);
 
   // One stable handler for every slide, so memoized slides only re-render when their own data changes.
   const actionRef = useRef<(action: SlideAction, reel: SlideReel, force?: boolean) => void>(() => undefined);
@@ -264,7 +273,7 @@ function ReelsPage() {
       <header className="rv-topbar absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-3 pb-3">
         <Link to="/search" aria-label="Search Reels" title="Search Reels" className="rv-ring-btn grid h-10 w-10 shrink-0 place-items-center"><Search className="size-5" /></Link>
         <nav className="rv-tabs flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full p-1" aria-label="Reel categories">
-          {TABS.map(tab => <button key={tab.key} aria-pressed={category === tab.key} onClick={() => setCategory(tab.key)} className="rv-tab flex shrink-0 items-center gap-1 px-3 text-xs">
+          {TABS.map(tab => <button key={tab.key} aria-pressed={category === tab.key} onPointerDown={() => prefetchReelFeed(cache, tab.key, session?.user.id)} onClick={() => setCategory(tab.key)} className="rv-tab flex shrink-0 items-center gap-1 px-3 text-xs">
             {tab.flame && <Flame className="h-3.5 w-3.5 fill-gold text-gold" />}{tab.label}
           </button>)}
         </nav>

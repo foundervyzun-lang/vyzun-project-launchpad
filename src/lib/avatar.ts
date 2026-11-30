@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { validateImageFile, validateUploadPath } from "@/lib/sanitize";
 
 export const AVATAR_BUCKET = "avatars";
 export const AVATAR_MAX_BYTES = 250 * 1024;
@@ -10,8 +11,8 @@ function encode(canvas: HTMLCanvasElement, type: string, quality: number): Promi
 
 /** Square-crops a photo and compresses it below 250 KB (WebP when supported, else JPEG). */
 export async function compressAvatar(file: File, size = 512): Promise<Blob> {
-  if (!file.type.startsWith("image/")) throw new Error("Choose a photo (JPG, PNG or WebP).");
-  if (file.size > 20 * 1024 * 1024) throw new Error("That photo is too large. Pick one under 20 MB.");
+  const invalid = validateImageFile(file);
+  if (invalid) throw new Error(invalid);
   if (typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined") {
     try {
       return await new Promise<Blob>((resolve, reject) => {
@@ -57,6 +58,7 @@ export async function uploadAvatar(userId: string, file: File): Promise<string> 
   const blob = await compressAvatar(file);
   const ext = blob.type === "image/webp" ? "webp" : "jpg";
   const path = `${userId}/avatar-${Date.now()}.${ext}`;
+  if (!validateUploadPath(userId, path)) throw new Error("Invalid upload path.");
   const up = await supabase.storage.from(AVATAR_BUCKET).upload(path, blob, { contentType: blob.type, cacheControl: "31536000", upsert: false });
   if (up.error) throw new Error("Upload failed. Check your connection and try again.");
   // Storage stays private in this workspace, so profiles carry a long-lived protected link.

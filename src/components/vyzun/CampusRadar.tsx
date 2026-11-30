@@ -147,7 +147,7 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
               description: "Replace the campus banner and audio for one hour with your own message.",
             })
           }
-          className="absolute left-3 top-3 flex w-[calc(55%-1rem)] items-center gap-1 rounded-xl border border-magenta/50 bg-background/70 px-2 py-1.5 text-[10px] font-semibold backdrop-blur-md tap active:tap-active"
+          className="absolute left-3 top-3 flex w-[calc(55%-1rem)] items-center gap-1 rounded-xl border border-magenta/50 bg-background/70 px-2 py-1.5 text-[10px] font-semibold tap active:tap-active"
         >
           <Radio className="h-3.5 w-3.5 text-magenta" /> Campus Takeover · $199/hr
         </button>
@@ -160,7 +160,7 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
               description: "A glowing halo around your pin on every campus map.",
             })
           }
-          className="absolute right-3 top-3 flex w-[calc(45%-1rem)] items-center gap-1 rounded-xl border border-gold/50 bg-background/70 px-2 py-1.5 text-[10px] font-semibold backdrop-blur-md tap active:tap-active"
+          className="absolute right-3 top-3 flex w-[calc(45%-1rem)] items-center gap-1 rounded-xl border border-gold/50 bg-background/70 px-2 py-1.5 text-[10px] font-semibold tap active:tap-active"
         >
           <Sparkles className="h-3.5 w-3.5 text-gold" /> VIP Halo · $4.99/mo
         </button>
@@ -179,7 +179,7 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
             style={{ left: `${50 + (t.x - 50) * (1 + (zoom - 1) * 0.3)}%`, top: `${50 + (t.y - 50) * (1 + (zoom - 1) * 0.3)}%`, animationDelay: `${i * 0.6}s` }}
             aria-label={`${t.name}, ${t.price}`}
           >
-            <span className="radar-trinket grid h-12 w-12 place-items-center rounded-2xl border border-glass-border bg-background/60 text-2xl shadow-[var(--glow-neon)] backdrop-blur-md">
+            <span className="radar-trinket grid h-12 w-12 place-items-center rounded-2xl border border-glass-border bg-background/60 text-2xl shadow-[var(--glow-neon)]">
               {t.emoji}
             </span>
             <span className="mt-1 rounded-full bg-background/80 px-2 py-0.5 text-[10px] font-semibold">{t.price}</span>
@@ -196,7 +196,7 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
                 description: `Local businesses like ${s.name} appear as glowing pins with a deal for students nearby.`,
               })
             }
-            className="absolute flex max-w-[48%] -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-xl border border-emerald/50 bg-background/75 px-2 py-1 text-[10px] font-semibold backdrop-blur-md tap active:tap-active"
+            className="absolute flex max-w-[48%] -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-xl border border-emerald/50 bg-background/75 px-2 py-1 text-[10px] font-semibold tap active:tap-active"
             style={{ left: `${s.x}%`, top: `${s.y}%` }}
           >
             <Store className="h-3 w-3 text-emerald" /> {s.name}
@@ -212,15 +212,15 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
             style={{ left: `${place(pin.x)}%`, top: `${place(pin.y)}%` }}
             aria-label={`Pin by @${pin.username ?? "viber"}${pin.note ? `: ${pin.note}` : ""}`}
           >
-            <span className={cn("grid h-11 w-11 place-items-center overflow-hidden rounded-[30%] border-2 bg-background/80 text-xl shadow-[var(--glow-neon)] backdrop-blur-md", pin.user_id === session?.user.id ? "border-gold" : "border-cyan")}>
+            <span className={cn("grid h-11 w-11 place-items-center overflow-hidden rounded-[30%] border-2 bg-background/80 text-xl shadow-[var(--glow-neon)]", pin.user_id === session?.user.id ? "border-gold" : "border-cyan")}>
               {pin.avatar_url ? <img src={pin.avatar_url} alt="" className="h-full w-full object-cover" /> : pin.emoji}
             </span>
             {pin.avatar_url && <span aria-hidden className="-mt-3 text-base">{pin.emoji}</span>}
             <span aria-hidden className="h-2 w-0.5 bg-cyan" />
           </button>
         ))}
-        {placing && <p role="status" className="absolute inset-x-6 top-14 z-10 rounded-xl bg-background/85 px-3 py-2 text-center text-xs font-semibold backdrop-blur-md">Tap any spot to drop your pin · <button className="text-cyan underline" onClick={(e) => { e.stopPropagation(); setPlacing(false); }}>Cancel</button></p>}
-        {pins.isSuccess && <span className="absolute bottom-16 left-3 z-[6] rounded-full bg-background/80 px-2.5 py-1 text-[10px] font-semibold backdrop-blur-md">● Live · {pins.data.length} {pins.data.length === 1 ? "pin" : "pins"}</span>}
+        {placing && <p role="status" className="absolute inset-x-6 top-14 z-10 rounded-xl bg-background/85 px-3 py-2 text-center text-xs font-semibold">Tap any spot to drop your pin · <button className="text-cyan underline" onClick={(e) => { e.stopPropagation(); setPlacing(false); }}>Cancel</button></p>}
+        {pins.isSuccess && <span className="absolute bottom-16 left-3 z-[6] rounded-full bg-background/80 px-2.5 py-1 text-[10px] font-semibold">● Live · {pins.data.length} {pins.data.length === 1 ? "pin" : "pins"}</span>}
 
         <div className="absolute inset-x-3 bottom-3 grid grid-cols-2 gap-2">
           <button
@@ -233,7 +233,7 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
             onClick={() =>
               onPay({ title: "Mystery Loot Box", price: "$1.99", description: "Spin for a random animated trinket. Exact odds are shown before you pay." })
             }
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-glass-border bg-background/70 py-2.5 text-sm font-semibold backdrop-blur-md tap active:tap-active"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-glass-border bg-background/70 py-2.5 text-sm font-semibold tap active:tap-active"
           >
             <Gift className="h-4 w-4 text-magenta" /> Loot Box · $1.99
           </button>

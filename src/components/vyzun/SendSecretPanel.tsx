@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { secretDropLink } from "@/lib/vyzun-links";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { BLOCKED_WORDS_MESSAGE, containsBlockedWords } from "@/lib/safety";
+import { sanitizeSearchQuery, sanitizeText } from "@/lib/sanitize";
 
 const schema = z.object({
   username: z.string().trim().min(2, "Enter a username").max(30).regex(/^@?[a-z0-9._]+$/i, "Invalid username"),
@@ -35,7 +36,7 @@ export function SendSecretPanel({ username, initialTo = "" }: { username: string
   const people = useQuery({
     queryKey: ["secret-recipients", term], enabled: pickerOpen && term.length >= 1, staleTime: 60_000,
     queryFn: async () => {
-      const safe = term.replace(/[%_\\]/g, "");
+      const safe = sanitizeSearchQuery(term, 30);
       const { data, error } = await supabase.from("profiles").select("id,username,display_name,avatar_url").or(`username.ilike.${safe}%,display_name.ilike.${safe}%`).neq("id", session?.user.id ?? "").limit(8);
       if (error) throw error;
       return data ?? [];
@@ -52,7 +53,8 @@ export function SendSecretPanel({ username, initialTo = "" }: { username: string
   }
 
   async function send() {
-    const parsed = schema.safeParse({ username: to, body });
+    const cleanBody = sanitizeText(body, 500);
+    const parsed = schema.safeParse({ username: to, body: cleanBody });
     if (!parsed.success) return setStatus(parsed.error.issues[0]?.message ?? "Check your message");
     if (!session) return setStatus("Sign in to send a secret.");
     if (containsBlockedWords(parsed.data.body)) return setStatus(BLOCKED_WORDS_MESSAGE);

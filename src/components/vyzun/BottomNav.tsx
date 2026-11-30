@@ -1,7 +1,10 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { Ghost, ScanFace, User, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/vyzun-store";
+import { useVyzunSession } from "@/hooks/use-vyzun-session";
+import { prefetchProfile, prefetchReelFeed } from "@/lib/prefetch";
 
 /** Exactly FOUR primary tabs. Never add a fifth. */
 const TABS = [
@@ -14,6 +17,13 @@ const TABS = [
 export function BottomNav() {
   const t = useT();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const queryClient = useQueryClient();
+  const { session, profile } = useVyzunSession();
+
+  function onTabPointerDown(to: string) {
+    if (to === "/reels") prefetchReelFeed(queryClient, "For You", session?.user.id);
+    else if (to === "/profile" && profile?.username) prefetchProfile(queryClient, profile.username);
+  }
 
   return (
     <nav aria-label="Primary" className="nav-glass fixed inset-x-0 bottom-0 z-40 rounded-none pb-[env(safe-area-inset-bottom)]">
@@ -26,6 +36,7 @@ export function BottomNav() {
                 to={to}
                 aria-label={t(label)}
                 aria-current={active ? "page" : undefined}
+                onPointerDown={() => onTabPointerDown(to)}
                 className={cn(
                   "flex flex-col items-center gap-1 pb-2 pt-2.5 text-[12px] tap active:tap-active",
                   active ? "text-foreground" : "text-foreground/85",

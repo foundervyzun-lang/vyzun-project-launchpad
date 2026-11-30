@@ -8,8 +8,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { uploadWithProgress } from "@/lib/upload";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { BEATS, audioBufferToWav, renderBeat, waveformPeaks } from "@/lib/studio/beats";
-import { captureCover, renderReel, type MusicChoice, type Overlay, type Segment } from "@/lib/studio/export";
+import { captureCover, type MusicChoice, type Overlay, type Segment } from "@/lib/studio/export";
 import { REEL_MEDIA_BUCKET } from "@/lib/reel-feed";
+import { sanitizeText, validateUploadPath, validateVideoFile } from "@/lib/sanitize";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { reviewMyReel } from "@/lib/reel-review.functions";
@@ -144,7 +145,7 @@ function CameraStep({ segments, setSegments, maxDuration, setMaxDuration, filter
       setRecording(false); setLive(0);
       if (duration < 0.3) return;
       const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
-      setSegments(prev => [...prev, { id: uid(), kind: "video", url: URL.createObjectURL(blob), duration: Math.round(duration * 10) / 10 }]);
+      setSegments(prev => [...prev, { id: uid(), kind: "video", url: URL.createObjectURL(blob), file: blob, duration: Math.round(duration * 10) / 10 }]);
     };
     recorder.current = rec;
     rec.start(200); startedAt.current = performance.now(); setRecording(true);
@@ -169,11 +170,18 @@ function CameraStep({ segments, setSegments, maxDuration, setMaxDuration, filter
       if (left <= 0.2) { setNotice(`Your ${maxDuration}s timer is full.`); break; }
       const url = URL.createObjectURL(file);
       if (file.type.startsWith("image/")) {
-        const d = Math.min(IMAGE_SEGMENT_SECONDS, left); added.push({ id: uid(), kind: "image", url, duration: d }); left -= d;
+        const d = Math.min(IMAGE_SEGMENT_SECONDS, left); added.push({ id: uid(), kind: "image", url, file, duration: d }); left -= d;
       } else {
-        const d = await new Promise<number>(resolve => { const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => resolve(Number.isFinite(v.duration) ? v.duration : 0); v.onerror = () => resolve(0); v.src = url; });
+        const d = await new Promise<number>(resolve => {
+          const v = document.createElement("video");
+          v.preload = "metadata";
+          const done = (val: number) => { v.pause(); v.removeAttribute("src"); v.load(); resolve(val); };
+          v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : 0);
+          v.onerror = () => done(0);
+          v.src = url;
+        });
         if (!d) { URL.revokeObjectURL(url); setNotice("That video couldn’t be read."); continue; }
-        const use = Math.min(d, left); added.push({ id: uid(), kind: "video", url, duration: Math.round(use * 10) / 10 }); left -= use;
+        const use = Math.min(d, left); added.push({ id: uid(), kind: "video", url, file, duration: Math.round(use * 10) / 10 }); left -= use;
       }
     }
     if (added.length) setSegments(prev => [...prev, ...added]);
@@ -493,7 +501,6 @@ function PublishStep({ segments, filter, overlays, music, total, userId, onBack,
   const [coverAt, setCoverAt] = useState(0);
   const [cover, setCover] = useState<{ blob: Blob; url: string } | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  const [phase, setPhase] = useState<"render" | "upload">("render");
   const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [published, setPublished] = useState(false);
   const [pendingReelId, setPendingReelId] = useState<string | null>(null);
@@ -515,6 +522,7 @@ function PublishStep({ segments, filter, overlays, music, total, userId, onBack,
     return () => { alive = false; clearTimeout(t); };
   }, [first, coverAt, filter, overlays]);
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => () => { setCover(prev => { if (prev) URL.revokeObjectURL(prev.url); return null; }); }, []);
 
   async function addTag() {
     const name = normalizeUsername(tagDraft);
@@ -528,42 +536,52 @@ function PublishStep({ segments, filter, overlays, music, total, userId, onBack,
     setTags(list => [...list, name]); setTagDraft("");
   }
 
-  async function exportVideo() {
-    abort.current = new AbortController();
-    setPhase("render"); setProgress(0); setStatus(null);
-    try { return await renderReel({ segments, filter, overlays, music, musicVolume: 0.8, onProgress: setProgress, signal: abort.current.signal }); }
-    finally { setProgress(null); }
+  /** Resolves the raw video File/Blob directly for zero-copy streaming upload (no canvas re-encoding). */
+  function resolveRawVideo(): Blob | null {
+    const videoSeg = segments.find(s => s.kind === "video" && s.file);
+    return videoSeg?.file ?? null;
   }
 
   async function saveToDevice() {
     try {
-      const blob = await exportVideo();
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `vyzun-reel.${blob.type.includes("mp4") ? "mp4" : "webm"}`;
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+      const blob = resolveRawVideo();
+      if (!blob) { setStatus({ tone: "error", text: "Record or import a video clip to save." }); return; }
+      const ext = blob.type.includes("quicktime") ? "mov" : blob.type.includes("mp4") ? "mp4" : "webm";
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = href; a.download = `vyzun-reel.${ext}`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 30_000);
       setStatus({ tone: "ok", text: "Saved to your device’s downloads." });
-    } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError")) setStatus({ tone: "error", text: "Export failed. Try again, or use a shorter clip." }); }
+    } catch { setStatus({ tone: "error", text: "Save failed. Please try again." }); }
   }
 
   async function publish() {
     if (!userId) { setStatus({ tone: "error", text: "Sign in to publish. You can still save the Reel to your device." }); return; }
     if (captionError) { setStatus({ tone: "error", text: captionError }); return; }
+    const rawVideo = resolveRawVideo();
+    if (!rawVideo) { setStatus({ tone: "error", text: "Record or import a video clip (MP4, WebM, or MOV) to publish." }); return; }
+    const fileProblem = validateVideoFile({ type: rawVideo.type || "video/webm", size: rawVideo.size });
+    if (fileProblem) { setStatus({ tone: "error", text: fileProblem }); return; }
+    const cleanCaption = sanitizeText(caption, MAX_CAPTION);
     try {
-      const blob = await exportVideo();
       setStatus(null);
       const id = crypto.randomUUID();
-      const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      const ext = rawVideo.type.includes("quicktime") ? "mov" : rawVideo.type.includes("mp4") ? "mp4" : "webm";
       const videoPath = `${userId}/${id}.${ext}`;
       const coverPath = cover ? `${userId}/${id}.jpg` : null;
-      // Live progress bar while the video streams up; the small cover follows.
-      setPhase("upload"); setProgress(0);
+      if (!validateUploadPath(userId, videoPath) || (coverPath && !validateUploadPath(userId, coverPath))) {
+        setStatus({ tone: "error", text: "Invalid upload path." });
+        return;
+      }
+      // Direct-to-cloud streaming upload with live progress bar (zero JS RAM buffering).
+      setProgress(0);
       abort.current = new AbortController();
       try {
-        await uploadWithProgress(REEL_MEDIA_BUCKET, videoPath, blob, f => setProgress(f * 0.95), abort.current.signal);
+        await uploadWithProgress(REEL_MEDIA_BUCKET, videoPath, rawVideo, f => setProgress(f * 0.95), abort.current.signal);
         if (cover && coverPath) { const c = await supabase.storage.from(REEL_MEDIA_BUCKET).upload(coverPath, cover.blob, { contentType: "image/jpeg" }); if (c.error) throw c.error; }
         setProgress(1);
       } finally { setProgress(null); }
       const { error } = await supabase.from("reels").insert({
-        id, creator_id: userId, caption: caption.trim(), hashtags: extractHashtags(caption), visibility: privacy, tagged_usernames: tags,
+        id, creator_id: userId, caption: cleanCaption, hashtags: extractHashtags(cleanCaption), visibility: privacy, tagged_usernames: tags,
         audio_label: music?.name ?? null, duration_seconds: Math.round(total * 100) / 100, video_path: videoPath, cover_path: coverPath, is_published: true,
       });
       if (error) { await supabase.storage.from(REEL_MEDIA_BUCKET).remove([videoPath, ...(coverPath ? [coverPath] : [])]); throw error; }
@@ -639,7 +657,7 @@ function PublishStep({ segments, filter, overlays, music, total, userId, onBack,
           </div>
         </div>
 
-        {busy && <div className="space-y-1" role="status"><div className="studio-seg-rest h-2 overflow-hidden rounded-full"><div className="studio-seg h-full rounded-full" style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} /></div><div className="flex justify-between text-xs"><span>{phase === "upload" ? "Uploading your Reel…" : "Rendering your Reel…"} {Math.round((progress ?? 0) * 100)}%</span><button onClick={() => abort.current?.abort()} className="font-semibold text-destructive">Cancel</button></div></div>}
+        {busy && <div className="space-y-1" role="status"><div className="studio-seg-rest h-2 overflow-hidden rounded-full"><div className="studio-seg h-full rounded-full transition-[width] duration-150" style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} /></div><div className="flex justify-between text-xs"><span>Uploading directly to CDN… {Math.round((progress ?? 0) * 100)}%</span><button onClick={() => abort.current?.abort()} className="font-semibold text-destructive">Cancel</button></div></div>}
         {status && <p role={status.tone === "error" ? "alert" : "status"} className={cn("text-sm", status.tone === "error" ? "text-destructive" : "text-cyan")}>{status.text}</p>}
 
       </div>

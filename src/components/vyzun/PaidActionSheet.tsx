@@ -15,7 +15,7 @@ export function PaidActionSheet({ action, onClose }: { action: PaidAction | null
   if (!action) return null;
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end bg-background/70 backdrop-blur-md"
+      className="fixed inset-0 z-[70] flex items-end bg-background/70"
       role="dialog"
       aria-modal="true"
       aria-label={action.title}

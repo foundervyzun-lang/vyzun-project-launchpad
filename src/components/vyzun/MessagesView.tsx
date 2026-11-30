@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { NAV_DESTINATIONS, extractNavMarker, parseNavIntent, type NavTarget } from "@/lib/vyzun-nav";
 import { startDirectChat } from "@/lib/social";
+import { prefetchChatThread } from "@/lib/prefetch";
 import { ChatComposer } from "./ChatComposer";
 import { ActionDialog } from "./ActionDialog";
 import { PaidActionSheet, type PaidAction } from "./PaidActionSheet";
@@ -318,7 +319,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
       {visibleChats.map((thread, i) => {
         const person = threads.data?.people[thread.id];
         const unread = threads.data?.unread[thread.id] ?? 0;
-        return <Button key={thread.id} variant="outline" onClick={() => onCardTap(thread.id)} aria-label={`Chat with ${person?.username ? `@${person.username}` : "private chat"} · double-tap to delete`} className="h-auto w-full justify-start gap-3 p-3">
+        return <Button key={thread.id} variant="outline" onPointerDown={() => prefetchChatThread(cache, thread.id)} onClick={() => onCardTap(thread.id)} aria-label={`Chat with ${person?.username ? `@${person.username}` : "private chat"} · double-tap to delete`} className="h-auto w-full justify-start gap-3 p-3">
           <ChatAvatar username={person?.username} avatarUrl={person?.avatar_url} />
           <span className="min-w-0 flex-1 text-left"><span className="block truncate text-sm font-semibold">{person?.username ? `@${person.username}` : `Private chat ${i + 1}`}</span>{thread.last_message_at && <span className="block text-[11px] text-muted-foreground">Active {ago(thread.last_message_at)} ago</span>}</span>
           {unread > 0 && <span aria-label={`${unread} unread`} className="bg-gradient-secret grid h-5 min-w-5 place-items-center rounded-full px-1 text-[10px] font-bold text-primary-foreground">{unread > 9 ? "9+" : unread}</span>}

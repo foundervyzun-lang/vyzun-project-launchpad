@@ -855,7 +855,7 @@ export function SettingsSheet({ open, onClose, onOpenPrime, onOpenCreator }: Pro
       </div>
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-background/80 p-5 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-background/80 p-5">
           <div className="glass-card w-full max-w-sm p-5">
             <h3 className="font-display text-base font-semibold">{t("settings.deleteTitle")}</h3>
             <p className="mt-2 text-sm text-muted-foreground">

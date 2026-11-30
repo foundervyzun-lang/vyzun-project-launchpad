@@ -1,7 +1,14 @@
 import { framedRect, type MediaFraming } from "@/lib/media/framing";
 import { FILTERS, FONTS, type FilterKey, type FontKey } from "./presets";
 
-export type Segment = { id: string; kind: "video" | "image"; url: string; duration: number; framing?: MediaFraming };
+export type Segment = {
+  id: string;
+  kind: "video" | "image";
+  url: string;
+  file?: File | Blob;
+  duration: number;
+  framing?: MediaFraming;
+};
 export type Overlay = {
   id: string; kind: "text" | "sticker"; content: string;
   x: number; y: number; scale: number; // x/y as 0–1 of the frame, scale 1 = 8% of frame width
@@ -11,11 +18,6 @@ export type MusicChoice = { name: string; url: string; start: number; duration: 
 
 export const EXPORT_W = 720;
 export const EXPORT_H = 1280;
-
-function pickMime() {
-  const types = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
-  return types.find(t => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t)) ?? "";
-}
 
 export function resolveColor(token: string, el: Element = document.documentElement) {
   return getComputedStyle(el).getPropertyValue(token).trim() || "white";
@@ -42,97 +44,18 @@ export function drawOverlays(ctx: CanvasRenderingContext2D, overlays: Overlay[])
   }
 }
 
-/** Renders clips + filter + text/stickers + music into one 9:16 video, in real time. */
-export async function renderReel(opts: {
-  segments: Segment[]; filter: FilterKey; overlays: Overlay[]; music: MusicChoice; musicVolume: number;
-  onProgress?: (p: number) => void; signal?: AbortSignal;
-}): Promise<Blob> {
-  const { segments, filter, overlays, music, musicVolume, onProgress, signal } = opts;
-  const mime = pickMime();
-  if (!mime) throw new Error("This browser can’t export video.");
-  const canvas = document.createElement("canvas");
-  canvas.width = EXPORT_W; canvas.height = EXPORT_H;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas unavailable");
-  const audioCtx = new AudioContext();
-  const dest = audioCtx.createMediaStreamDestination();
-  const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-  const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 });
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-  const done = new Promise<Blob>(resolve => { recorder.onstop = () => resolve(new Blob(chunks, { type: mime.split(";")[0] ?? "video/webm" })); });
-
-  const total = segments.reduce((s, x) => s + x.duration, 0);
-  let musicEl: HTMLAudioElement | null = null;
-  if (music) {
-    musicEl = new Audio(music.url);
-    musicEl.currentTime = music.start;
-    const g = audioCtx.createGain(); g.gain.value = musicVolume;
-    audioCtx.createMediaElementSource(musicEl).connect(g).connect(dest);
-  }
-  const frame = (src: CanvasImageSource, w: number, h: number, framing?: MediaFraming) => {
-    ctx.fillStyle = "black"; ctx.fillRect(0, 0, EXPORT_W, EXPORT_H);
-    ctx.filter = FILTERS[filter].css; drawCover(ctx, src, w, h, framing); ctx.filter = "none";
-    drawOverlays(ctx, overlays);
-  };
-
-  recorder.start(250);
-  await musicEl?.play().catch(() => undefined);
-  let elapsedBefore = 0;
-  try {
-    for (const seg of segments) {
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      if (seg.kind === "image") {
-        const img = new Image(); img.src = seg.url; await img.decode();
-        const start = performance.now();
-        await new Promise<void>(resolve => {
-          const tick = () => {
-            const t = (performance.now() - start) / 1000;
-            frame(img, img.naturalWidth, img.naturalHeight, seg.framing);
-            onProgress?.(Math.min(1, (elapsedBefore + t) / total));
-            if (t >= seg.duration || signal?.aborted) resolve(); else requestAnimationFrame(tick);
-          };
-          tick();
-        });
-      } else {
-        const v = document.createElement("video");
-        v.src = seg.url; v.playsInline = true;
-        await new Promise(r => { v.onloadeddata = r; v.onerror = r; });
-        audioCtx.createMediaElementSource(v).connect(dest);
-        await v.play();
-        await new Promise<void>(resolve => {
-          const tick = () => {
-            frame(v, v.videoWidth, v.videoHeight, seg.framing);
-            onProgress?.(Math.min(1, (elapsedBefore + v.currentTime) / total));
-            if (v.ended || v.currentTime >= seg.duration - 0.03 || signal?.aborted) { v.pause(); resolve(); } else requestAnimationFrame(tick);
-          };
-          tick();
-        });
-      }
-      elapsedBefore += seg.duration;
-    }
-  } finally {
-    musicEl?.pause();
-    if (recorder.state !== "inactive") recorder.stop();
-    stream.getTracks().forEach(t => t.stop());
-  }
-  const blob = await done;
-  void audioCtx.close();
-  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-  onProgress?.(1);
-  return blob;
-}
-
-/** Grabs one frame of a clip as a JPEG cover. */
+/** Grabs one lightweight JPEG cover frame and immediately releases media memory. */
 export async function captureCover(segment: Segment, at: number, filter: FilterKey, overlays: Overlay[]): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = EXPORT_W; canvas.height = EXPORT_H;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
   let src: HTMLImageElement | HTMLVideoElement; let w: number; let h: number;
+  let videoEl: HTMLVideoElement | null = null;
   if (segment.kind === "image") { const img = new Image(); img.src = segment.url; await img.decode(); src = img; w = img.naturalWidth; h = img.naturalHeight; }
   else {
     const v = document.createElement("video"); v.src = segment.url; v.muted = true; v.playsInline = true;
+    videoEl = v;
     await new Promise(r => { v.onloadeddata = r; v.onerror = r; });
     v.currentTime = Math.min(at, Math.max(0, segment.duration - 0.1));
     await new Promise(r => { v.onseeked = r; setTimeout(r, 1500); });
@@ -141,5 +64,10 @@ export async function captureCover(segment: Segment, at: number, filter: FilterK
   ctx.fillStyle = "black"; ctx.fillRect(0, 0, EXPORT_W, EXPORT_H);
   ctx.filter = FILTERS[filter].css; drawCover(ctx, src, w, h, segment.framing); ctx.filter = "none";
   drawOverlays(ctx, overlays);
+  if (videoEl) {
+    videoEl.pause();
+    videoEl.removeAttribute("src");
+    videoEl.load();
+  }
   return new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error("Cover failed"))), "image/jpeg", 0.85));
 }

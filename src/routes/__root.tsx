@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { LiveNotifications } from "@/components/vyzun/NotificationsSheet";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
+import { attachLocalCachePersistence } from "@/lib/local-cache";
 
 function NotFoundComponent() {
   return (
@@ -145,6 +146,8 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => attachLocalCachePersistence(queryClient), [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>

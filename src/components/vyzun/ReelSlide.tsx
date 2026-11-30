@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { SafetyMenu } from "./SafetyMenu";
 import { Link } from "@tanstack/react-router";
 import { BadgeCheck, Flame, Heart, MessageCircle, MoreHorizontal, Music2, Pause, Play, Send, ShoppingBag, Swords, UserRound, Volume2, VolumeX } from "lucide-react";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useVibeState } from "@/lib/social";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { useT } from "@/lib/vyzun-store";
+import { prefetchProfile } from "@/lib/prefetch";
 
 export type SlideReel = {
   id: string;
@@ -20,8 +22,8 @@ export type SlideReel = {
 };
 
 export type SlideAction = "mute" | "like" | "fire" | "comments" | "share" | "battle" | "vibe" | "products" | "active" | "manage";
-/** play = on screen; preload = next Reel, buffered but paused; poster = everything else (no video in memory). */
-export type SlideMedia = "play" | "preload" | "poster";
+/** Strict 3-video DOM window: play = currentIndex, preload = currentIndex + 1, prev = currentIndex - 1, poster = unmounted. */
+export type SlideMedia = "play" | "preload" | "prev" | "poster";
 
 type Props = {
   reel: SlideReel;
@@ -43,6 +45,7 @@ const DOUBLE_TAP_MS = 260;
 /** One full-screen 9:16 reel: tap to play/pause, double-tap for a neon heart burst. */
 export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, commentCount, fireCount, shareCount, fired, vibing, muted, media, isOwn, onAction }: Props) {
   const { session, profile } = useVyzunSession();
+  const queryClient = useQueryClient();
   const connection = useVibeState(session?.user.id, reel.creator_id);
   const t = useT();
   const avatar = isOwn ? profile?.avatar_url ?? reel.creator?.avatar_url : reel.creator?.avatar_url;
@@ -59,6 +62,7 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
   const lastTap = useRef(0);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [paused, setPaused] = useState(false);
+  const [buffering, setBuffering] = useState(false);
   const [flash, setFlash] = useState<"play" | "pause" | null>(null);
   const [hearts, setHearts] = useState<{ id: number; x: number; y: number }[]>([]);
   const [expanded, setExpanded] = useState(false);
@@ -86,8 +90,20 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
     const v = video.current;
     if (!v) return;
     if (shouldPlay) void v.play().then(() => setPaused(false)).catch(() => setPaused(true));
-    else v.pause();
+    else { v.pause(); setBuffering(false); }
   }, [shouldPlay, media]);
+
+  // Release video decoder & mobile RAM immediately when this slide leaves the 3-video window.
+  useEffect(() => {
+    if (media === "poster") return;
+    return () => {
+      const v = video.current;
+      if (!v) return;
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    };
+  }, [media]);
 
   useEffect(() => () => { if (tapTimer.current) clearTimeout(tapTimer.current); }, []);
 
@@ -116,12 +132,31 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
   }
 
   const audio = reel.audio_label?.trim() || `Original audio · @${reel.creator?.username ?? "creator"}`;
+  const preloadAttr = media === "play" || media === "preload" ? "auto" : "metadata";
 
   return (
-    <section ref={section} id={`reel-${reel.id}`} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden">
+    <section ref={section} id={`reel-${reel.id}`} className="rv-slide-gpu relative h-[100dvh] w-full snap-start snap-always overflow-hidden">
       {media !== "poster"
-        ? <video ref={video} src={reel.video_url ?? undefined} poster={reel.thumbnail_url ?? undefined} muted={muted} loop playsInline preload="metadata" disablePictureInPicture className="absolute inset-0 h-full w-full object-cover" />
+        ? <video
+            ref={video}
+            src={reel.video_url ?? undefined}
+            poster={reel.thumbnail_url ?? undefined}
+            muted={muted}
+            loop
+            playsInline
+            preload={preloadAttr}
+            disablePictureInPicture
+            onWaiting={() => { if (shouldPlay) setBuffering(true); }}
+            onStalled={() => { if (shouldPlay) setBuffering(true); }}
+            onCanPlay={() => {
+              setBuffering(false);
+              if (shouldPlay && video.current?.paused) void video.current.play().catch(() => undefined);
+            }}
+            onPlaying={() => { setBuffering(false); setPaused(false); }}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
         : reel.thumbnail_url ? <img src={reel.thumbnail_url} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" /> : null}
+      {buffering && media === "play" && <div aria-hidden className="rv-buffer-pulse pointer-events-none absolute inset-0 z-[5]" />}
       <div className="rv-scrim pointer-events-none absolute inset-x-0 bottom-0 h-3/5" />
 
       <div className="absolute inset-0" onPointerUp={onStageTap} onKeyDown={e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); togglePlay(); } }} role="button" aria-label={paused ? "Play Reel" : "Pause Reel"} tabIndex={0} />
@@ -161,8 +196,8 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
 
       <div className="absolute inset-x-0 bottom-24 z-10 space-y-2 pl-4 pr-16">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Link to="/profile" search={{ u: reel.creator?.username }} aria-label={`Open @${reel.creator?.username ?? "creator"}'s profile`} className="rv-avatar h-11 w-11 shrink-0 active:scale-95"><span className="rv-avatar-inner">{avatar ? <img src={avatar} alt="" className="h-full w-full object-cover" /> : <UserRound className="size-6" />}</span></Link>
-          <Link to="/profile" search={{ u: reel.creator?.username }} className="rv-text flex min-w-0 items-center gap-1 text-sm font-bold">
+          <Link to="/profile" search={{ u: reel.creator?.username }} onPointerDown={() => prefetchProfile(queryClient, reel.creator?.username)} aria-label={`Open @${reel.creator?.username ?? "creator"}'s profile`} className="rv-avatar h-11 w-11 shrink-0 active:scale-95"><span className="rv-avatar-inner">{avatar ? <img src={avatar} alt="" className="h-full w-full object-cover" /> : <UserRound className="size-6" />}</span></Link>
+          <Link to="/profile" search={{ u: reel.creator?.username }} onPointerDown={() => prefetchProfile(queryClient, reel.creator?.username)} className="rv-text flex min-w-0 items-center gap-1 text-sm font-bold">
             <span className="truncate">@{reel.creator?.username ?? "creator"}</span>
             {reel.creator?.is_verified && <BadgeCheck className="h-4 w-4 shrink-0 text-cyan" />}
           </Link>
