@@ -36,6 +36,13 @@
       "when": 1796051088714,
       "tag": "0004_vyzun_safety_engagement_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796051335578,
+      "tag": "0005_harden_trigger_function_privileges",
+      "breakpoints": true
     }
   ]
 }
