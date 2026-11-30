@@ -1,0 +1,104 @@
+{
+  "source": "code-archive",
+  "artifact": "project-revival-main.zip",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "TanStack Start v1 React 19 app (Vyzun) with 12 routes, components, hooks, tests",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "schema",
+      "source": "8 Drizzle SQL migrations (0000-0007) with 44 tables, RLS policies, triggers, functions, storage buckets",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "records",
+      "source": "Postgres tables (no record export included in archive)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Request per-table CSV or JSON exports after preview so records can be sanitized and imported"
+    },
+    {
+      "capability": "auth_identities",
+      "source": "Email/password + Google OAuth via Lovable Cloud Auth (no user export included in archive)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Wire Lovable Cloud Auth and request user export (emails + original user IDs) after preview"
+    },
+    {
+      "capability": "authorization",
+      "source": "RLS policies on all tables, user_roles table, requireSupabaseAuth server-function middleware",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "Verify imported user access after user export is provided"
+    },
+    {
+      "capability": "uploaded_file_bytes",
+      "source": "Storage buckets (reel-media and avatars) referenced in app; no file bytes included in archive",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Create storage buckets with matching policies and request existing media files if needed"
+    },
+    {
+      "capability": "external_providers",
+      "source": "Lovable AI Gateway (@lovable.dev/ai-gateway) for aura scan, companion, safety, reel review, vyzun-ai",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "public_endpoints",
+      "source": "src/routes/api/public/vyzun-ai.ts",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "callbacks",
+      "source": "Lovable Cloud OAuth callback via @lovable.dev/cloud-auth-js",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "webhooks",
+      "source": "None detected",
+      "outcome": "none",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "schedules",
+      "source": "None detected",
+      "outcome": "none",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "secrets",
+      "source": "LOVABLE_API_KEY (platform-managed for AI Gateway), SUPABASE_* (provisioned by Lovable Cloud)",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "cutover",
+      "source": "New Lovable Cloud project",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Publish after user imports data or skips"
+    },
+    {
+      "capability": "verification",
+      "source": "Build, tests, route rendering, CRUD against Cloud DB",
+      "outcome": "migrate",
+      "status": "partial",
+      "next_action": "Verify imported user first-login flow and record counts after data export is supplied"
+    }
+  ]
+}
