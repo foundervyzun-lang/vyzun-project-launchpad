@@ -1,14 +1,16 @@
 import { MediaFramer } from "./MediaFramer";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowLeft, Check, Download, Image as ImageIcon, Music2, Pause, Play, RefreshCcw, Search, Sparkles, Sticker, Trash2, Type, Undo2, Upload, Zap, ZapOff } from "lucide-react";
+import { ArrowLeft, Check, Disc3, Download, Image as ImageIcon, Loader2, Music2, Pause, Play, RefreshCcw, Search, Sparkles, Sticker, Trash2, Type, Undo2, Upload, Zap, ZapOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadWithProgress } from "@/lib/upload";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
+import { useDebounced } from "@/hooks/use-debounced";
 import { BEATS, audioBufferToWav, renderBeat, waveformPeaks } from "@/lib/studio/beats";
 import { captureCover, type MusicChoice, type Overlay, type Segment } from "@/lib/studio/export";
+import { formatTrackLabel, searchItunesSongs, type SongResult } from "@/lib/studio/music-search";
 import { REEL_MEDIA_BUCKET } from "@/lib/reel-feed";
 import { sanitizeText, validateUploadPath, validateVideoFile } from "@/lib/sanitize";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,6 +25,8 @@ import {
 type Step = "camera" | "edit" | "publish";
 type Tool = "filters" | "music" | "text" | "stickers";
 const uid = () => Math.random().toString(36).slice(2, 10);
+const revokeBlobUrl = (url?: string | null) => { if (url?.startsWith("blob:")) URL.revokeObjectURL(url); };
+const DEFAULT_PEAKS = Array.from({ length: 40 }, (_, i) => 0.35 + ((Math.sin(i * 0.7) + 1) / 2) * 0.55);
 
 function pickRecorderMime() {
   const types = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
@@ -43,7 +47,7 @@ export function ReelStudio({ open, onClose }: { open: boolean; onClose: () => vo
   const reset = useCallback(() => {
     setSegments(prev => { prev.forEach(s => URL.revokeObjectURL(s.url)); return []; });
     setOverlays([]); setFilter("none"); setStep("camera"); setNotice(null);
-    setMusic(prev => { if (prev) URL.revokeObjectURL(prev.url); return null; });
+    setMusic(prev => { revokeBlobUrl(prev?.url); return null; });
   }, []);
 
   useEffect(() => { if (!open) reset(); }, [open, reset]);
@@ -67,7 +71,7 @@ export function ReelStudio({ open, onClose }: { open: boolean; onClose: () => vo
       )}
       {step === "publish" && (
         <PublishStep
-          segments={segments} filter={filter} overlays={overlays} music={music} total={total} userId={session?.user.id ?? null}
+          segments={segments} filter={filter} overlays={overlays} music={music} setMusic={setMusic} total={total} userId={session?.user.id ?? null}
           onBack={() => setStep("edit")} onDone={() => { reset(); onClose(); }}
         />
       )}
@@ -380,16 +384,77 @@ function FilterPicker({ filter, setFilter, poster }: { filter: FilterKey; setFil
 
 function MusicPicker({ music, setMusic, total }: { music: MusicChoice; setMusic: React.Dispatch<React.SetStateAction<MusicChoice>>; total: number }) {
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebounced(query, 250);
+  const [songs, setSongs] = useState<SongResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const preview = useRef<HTMLAudioElement | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const beats = useMemo(() => BEATS.filter(b => `${b.name} ${b.mood}`.toLowerCase().includes(query.trim().toLowerCase())), [query]);
-  useEffect(() => () => { preview.current?.pause(); }, []);
+
+  const stopPreview = useCallback(() => {
+    if (preview.current) {
+      preview.current.pause();
+      preview.current.src = "";
+      preview.current = null;
+    }
+    setPreviewingId(null);
+  }, []);
+
+  useEffect(() => () => stopPreview(), [stopPreview]);
+
+  useEffect(() => {
+    const term = debouncedQuery.trim();
+    if (!term) { setSongs([]); setSearching(false); return; }
+    const ctrl = new AbortController();
+    setSearching(true);
+    setError(null);
+    void searchItunesSongs(term, ctrl.signal)
+      .then(list => { if (!ctrl.signal.aborted) setSongs(list); })
+      .catch(err => {
+        if (ctrl.signal.aborted) return;
+        setSongs([]);
+        setError(err instanceof Error ? err.message : "Couldn’t search songs right now.");
+      })
+      .finally(() => { if (!ctrl.signal.aborted) setSearching(false); });
+    return () => ctrl.abort();
+  }, [debouncedQuery]);
 
   const choose = (name: string, buffer: AudioBuffer, blob: Blob) => {
-    setMusic(prev => { if (prev) URL.revokeObjectURL(prev.url); return { name, url: URL.createObjectURL(blob), start: 0, duration: buffer.duration, peaks: waveformPeaks(buffer) }; });
+    stopPreview();
+    setMusic(prev => { revokeBlobUrl(prev?.url); return { name, url: URL.createObjectURL(blob), start: 0, duration: buffer.duration, peaks: waveformPeaks(buffer) }; });
   };
+
+  function pickSong(song: SongResult) {
+    stopPreview();
+    setMusic(prev => {
+      revokeBlobUrl(prev?.url);
+      return {
+        name: formatTrackLabel(song.title, song.artist),
+        url: song.previewUrl,
+        start: 0,
+        duration: 30,
+        peaks: DEFAULT_PEAKS,
+        songTitle: song.title,
+        artistName: song.artist,
+        ...(song.coverArt ? { coverArt: song.coverArt } : {}),
+        audioPreviewUrl: song.previewUrl,
+      };
+    });
+  }
+
+  function toggleSongPreview(song: SongResult) {
+    if (previewingId === song.id) { stopPreview(); return; }
+    stopPreview();
+    const a = new Audio(song.previewUrl);
+    a.onended = () => setPreviewingId(null);
+    a.onerror = () => { setPreviewingId(null); setError("Preview unavailable for this track."); };
+    preview.current = a;
+    setPreviewingId(song.id);
+    void a.play().catch(() => setPreviewingId(null));
+  }
 
   async function pickBeat(id: string) {
     const spec = BEATS.find(b => b.id === id); if (!spec) return;
@@ -400,9 +465,14 @@ function MusicPicker({ music, setMusic, total }: { music: MusicChoice; setMusic:
   }
   async function previewBeat(id: string) {
     const spec = BEATS.find(b => b.id === id); if (!spec) return;
-    preview.current?.pause();
+    if (previewingId === `beat:${id}`) { stopPreview(); return; }
+    stopPreview();
     const buffer = await renderBeat(spec, 6);
-    const a = new Audio(URL.createObjectURL(audioBufferToWav(buffer))); preview.current = a; void a.play();
+    const a = new Audio(URL.createObjectURL(audioBufferToWav(buffer)));
+    a.onended = () => setPreviewingId(null);
+    preview.current = a;
+    setPreviewingId(`beat:${id}`);
+    void a.play().catch(() => setPreviewingId(null));
   }
   async function importAudio(file?: File) {
     if (!file) return;
@@ -419,7 +489,16 @@ function MusicPicker({ music, setMusic, total }: { music: MusicChoice; setMusic:
     <div className="space-y-2">
       {music ? (
         <div className="studio-panel space-y-2 rounded-2xl p-3">
-          <div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-semibold"><Music2 className="mr-1 inline h-3.5 w-3.5" />{music.name}</p><button onClick={() => setMusic(prev => { if (prev) URL.revokeObjectURL(prev.url); return null; })} className="text-xs text-[var(--studio-muted)]">Remove</button></div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {music.coverArt ? <img src={music.coverArt} alt="" className="h-8 w-8 shrink-0 rounded-lg object-cover" /> : <Music2 className="h-4 w-4 shrink-0 text-cyan" />}
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold">{music.songTitle ?? music.name}</p>
+                {music.artistName && <p className="truncate text-[10px] text-[var(--studio-muted)]">{music.artistName}</p>}
+              </div>
+            </div>
+            <button onClick={() => setMusic(prev => { revokeBlobUrl(prev?.url); return null; })} className="shrink-0 text-xs text-[var(--studio-muted)]">Remove</button>
+          </div>
           <div className="relative flex h-10 items-center gap-px" aria-hidden>
             {music.peaks.map((p, i) => {
               const t = (i / music.peaks.length) * music.duration;
@@ -432,22 +511,49 @@ function MusicPicker({ music, setMusic, total }: { music: MusicChoice; setMusic:
         </div>
       ) : (
         <>
-          <label className="studio-panel flex items-center gap-2 rounded-full px-3 py-2"><Search className="h-4 w-4 shrink-0" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search beats" aria-label="Search music" className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {beats.map(b => (
-              <div key={b.id} className="studio-panel w-36 shrink-0 rounded-2xl p-2.5">
-                <p className="truncate text-xs font-bold">{b.name}</p>
-                <p className="truncate text-[10px] text-[var(--studio-muted)]">{b.mood} · {b.bpm} BPM</p>
-                <div className="mt-2 flex gap-1.5">
-                  <button onClick={() => void previewBeat(b.id)} aria-label={`Preview ${b.name}`} className="studio-icon studio-icon-sm"><Play /></button>
-                  <button onClick={() => void pickBeat(b.id)} disabled={!!busy} className="studio-chip flex-1 rounded-full text-[11px] font-bold">{busy === b.id ? "…" : "Use"}</button>
+          <label className="studio-panel flex items-center gap-2 rounded-full px-3 py-2">
+            {searching ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-cyan" /> : <Search className="h-4 w-4 shrink-0" />}
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search any song, artist, Bollywood, Pop…" aria-label="Search songs or artists" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+          </label>
+          {query.trim().length > 0 ? (
+            <div className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5" role="list" aria-label="Song results">
+              {searching && !songs.length && Array.from({ length: 3 }).map((_, i) => <div key={i} className="vz-shimmer h-14 rounded-2xl" />)}
+              {songs.map(song => {
+                const isPlaying = previewingId === song.id;
+                return (
+                  <div key={song.id} role="listitem" className="studio-panel flex items-center gap-2.5 rounded-2xl p-2">
+                    <button type="button" onClick={() => toggleSongPreview(song)} aria-label={isPlaying ? `Pause ${song.title}` : `Preview ${song.title}`} className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-muted">
+                      {song.coverArt ? <img src={song.coverArt} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Disc3 className="m-auto h-5 w-5 text-cyan" />}
+                      <span className="absolute inset-0 grid place-items-center bg-background/55 text-foreground">
+                        {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                      </span>
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold">{song.title}</p>
+                      <p className="truncate text-[11px] text-[var(--studio-muted)]">{song.artist} · 30s preview</p>
+                    </div>
+                    <button type="button" onClick={() => pickSong(song)} className="bg-gradient-brand shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold text-primary-foreground">Use</button>
+                  </div>
+                );
+              })}
+              {!searching && !songs.length && !error && <p className="py-3 text-center text-xs text-[var(--studio-muted)]">No songs matched “{query.trim()}”.</p>}
+            </div>
+          ) : (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {beats.map(b => (
+                <div key={b.id} className="studio-panel w-36 shrink-0 rounded-2xl p-2.5">
+                  <p className="truncate text-xs font-bold">{b.name}</p>
+                  <p className="truncate text-[10px] text-[var(--studio-muted)]">{b.mood} · {b.bpm} BPM</p>
+                  <div className="mt-2 flex gap-1.5">
+                    <button onClick={() => void previewBeat(b.id)} aria-label={`Preview ${b.name}`} className="studio-icon studio-icon-sm">{previewingId === `beat:${b.id}` ? <Pause /> : <Play />}</button>
+                    <button onClick={() => void pickBeat(b.id)} disabled={!!busy} className="studio-chip flex-1 rounded-full text-[11px] font-bold">{busy === b.id ? "…" : "Use"}</button>
+                  </div>
                 </div>
-              </div>
-            ))}
-            <button onClick={() => fileInput.current?.click()} className="studio-panel flex w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl p-2 text-[11px] font-semibold"><Upload className="h-5 w-5" />{busy === "file" ? "Reading…" : "Your audio"}</button>
-            <input ref={fileInput} type="file" accept="audio/*" hidden onChange={e => void importAudio(e.target.files?.[0])} />
-          </div>
-          {!beats.length && <p className="text-xs text-[var(--studio-muted)]">No beats match “{query}”.</p>}
+              ))}
+              <button onClick={() => fileInput.current?.click()} className="studio-panel flex w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl p-2 text-[11px] font-semibold"><Upload className="h-5 w-5" />{busy === "file" ? "Reading…" : "Your audio"}</button>
+              <input ref={fileInput} type="file" accept="audio/*" hidden onChange={e => void importAudio(e.target.files?.[0])} />
+            </div>
+          )}
         </>
       )}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
@@ -490,10 +596,11 @@ function StickerTool({ onAdd }: { onAdd: (o: Overlay) => void }) {
 
 /* ------------------------------ Publish ------------------------------ */
 
-function PublishStep({ segments, filter, overlays, music, total, userId, onBack, onDone }: {
-  segments: Segment[]; filter: FilterKey; overlays: Overlay[]; music: MusicChoice; total: number; userId: string | null; onBack: () => void; onDone: () => void;
+function PublishStep({ segments, filter, overlays, music, setMusic, total, userId, onBack, onDone }: {
+  segments: Segment[]; filter: FilterKey; overlays: Overlay[]; music: MusicChoice; setMusic: React.Dispatch<React.SetStateAction<MusicChoice>>; total: number; userId: string | null; onBack: () => void; onDone: () => void;
 }) {
   const [caption, setCaption] = useState("");
+  const [musicOpen, setMusicOpen] = useState(false);
   const [privacy, setPrivacy] = useState<Privacy>("public");
   const [tags, setTags] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState("");
@@ -582,7 +689,12 @@ function PublishStep({ segments, filter, overlays, music, total, userId, onBack,
       } finally { setProgress(null); }
       const { error } = await supabase.from("reels").insert({
         id, creator_id: userId, caption: cleanCaption, hashtags: extractHashtags(cleanCaption), visibility: privacy, tagged_usernames: tags,
-        audio_label: music?.name ?? null, duration_seconds: Math.round(total * 100) / 100, video_path: videoPath, cover_path: coverPath, is_published: true,
+        audio_label: music?.name ?? null,
+        song_title: music?.songTitle ?? null,
+        artist_name: music?.artistName ?? null,
+        cover_art: music?.coverArt ?? null,
+        audio_preview_url: music?.audioPreviewUrl ?? null,
+        duration_seconds: Math.round(total * 100) / 100, video_path: videoPath, cover_path: coverPath, is_published: true,
       });
       if (error) { await supabase.storage.from(REEL_MEDIA_BUCKET).remove([videoPath, ...(coverPath ? [coverPath] : [])]); throw error; }
       setPublished(true);
@@ -630,6 +742,24 @@ function PublishStep({ segments, filter, overlays, music, total, userId, onBack,
             {first?.kind === "video" && <Slider aria-label="Choose cover frame" min={0} max={Math.max(0.1, first.duration - 0.1)} step={0.1} value={[coverAt]} onValueChange={([v]) => setCoverAt(v ?? 0)} />}
             <p className="text-[10px] text-[var(--studio-muted)]">{total.toFixed(1)}s · {FILTERS[filter].label}{music ? ` · ${music.name}` : ""}</p>
           </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold">Add Music / Song</p>
+            <button type="button" onClick={() => setMusicOpen(v => !v)} className="text-xs font-semibold text-cyan">{musicOpen ? "Close" : music ? "Change song" : "+ Search songs"}</button>
+          </div>
+          {music && !musicOpen && (
+            <div className="studio-panel flex items-center gap-2.5 rounded-2xl p-2.5">
+              {music.coverArt ? <img src={music.coverArt} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" /> : <Music2 className="h-4 w-4 shrink-0 text-cyan" />}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold">{music.songTitle ?? music.name}</p>
+                {music.artistName && <p className="truncate text-[10px] text-[var(--studio-muted)]">{music.artistName}</p>}
+              </div>
+              <button type="button" onClick={() => setMusic(prev => { revokeBlobUrl(prev?.url); return null; })} className="text-xs text-[var(--studio-muted)]">Remove</button>
+            </div>
+          )}
+          {musicOpen && <MusicPicker music={music} setMusic={setMusic} total={Math.max(total, 1)} />}
         </div>
 
         <div className="space-y-2">

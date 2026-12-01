@@ -112,8 +112,19 @@ function ProfilePage() {
       <header className="mx-auto max-w-lg px-5 pt-6">
         {!isSelf && <BackButton />}
         <div className="mt-2 flex items-center gap-4">
-          <div className="relative">
-            <Button variant="ghost" disabled={avatarUpload.uploading} onClick={() => { if (isSelf && session) photoInput.current?.click(); }} aria-label={isSelf && session ? tr("profile.edit") : `@${viewedHandle}`} className="profile-squircle grid h-20 w-20 place-items-center overflow-hidden rounded-3xl border-2 border-cyan bg-gradient-vyzun p-0 text-2xl font-bold text-primary-foreground">{viewedAvatar ? <img src={viewedAvatar} alt={`@${viewedHandle}`} className="h-full w-full object-cover" /> : viewedHandle[0]?.toUpperCase()}</Button>
+          <div className="relative shrink-0">
+            <Button variant="ghost" disabled={avatarUpload.uploading} onClick={() => { if (isSelf && session) photoInput.current?.click(); }} aria-label={isSelf && session ? "Change profile photo" : `@${viewedHandle}`} className="profile-squircle grid h-20 w-20 place-items-center overflow-hidden rounded-3xl border-2 border-cyan bg-gradient-vyzun p-0 text-2xl font-bold text-primary-foreground">{viewedAvatar ? <img src={viewedAvatar} alt={`@${viewedHandle}`} className="h-full w-full object-cover" /> : viewedHandle[0]?.toUpperCase()}</Button>
+            {isSelf && session && (
+              <button
+                type="button"
+                disabled={avatarUpload.uploading}
+                onClick={() => photoInput.current?.click()}
+                aria-label="Upload new profile picture"
+                className="bg-gradient-brand absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-background text-primary-foreground shadow-sm active:scale-95"
+              >
+                <Camera className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
           <div className="min-w-0">
             <h1 className="flex items-center gap-1.5 truncate text-xl font-semibold">

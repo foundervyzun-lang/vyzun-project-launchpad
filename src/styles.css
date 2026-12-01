@@ -870,4 +870,6 @@ body:has(.studio-shell) nav[aria-label="Primary"], body:has(.vz-chat-thread) nav
 /* Utility blur is also disabled on feeds, sticky headers and scrolling sheets. */
 [class*="backdrop-blur"] { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .rv-vibe[aria-pressed="true"] { background: linear-gradient(100deg, var(--vz-brand-purple), var(--vz-brand-pink)); box-shadow: var(--glow-brand); }
-@media (prefers-reduced-motion: reduce) { .vz-pop, .rv-pill:active, .rv-pill[aria-pressed="true"] { animation: none; } }
+.rv-vinyl-spin { animation: rv-vinyl-spin 5s linear infinite; will-change: transform; }
+@keyframes rv-vinyl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .vz-pop, .rv-pill:active, .rv-pill[aria-pressed="true"], .rv-vinyl-spin { animation: none; } }

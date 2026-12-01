@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Check, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT, useVyzun } from "@/lib/vyzun-store";
@@ -25,18 +24,15 @@ export function VibeWithButton({
   const { session } = useVyzunSession();
   const target = usePublicProfile(session ? username : undefined);
   const live = useVibeState(session?.user.id, target.data?.id);
-  const [error, setError] = useState<string | null>(null);
   const isLive = !!session && !!target.data;
   const isVibing = isLive ? live.vibing : state.vibingWith.includes(username);
-  const busy = isLive && live.toggle.isPending;
 
   function toggle() {
-    setError(null);
     if (isLive) {
-      live.toggle.mutate(!isVibing, { onError: () => setError(t("social.failed")) });
+      live.toggle.mutate(!isVibing);
       return;
     }
-    if (session && target.isSuccess && !target.data) { setError("This person isn't on VYZUN yet."); return; }
+    if (session && target.isSuccess && !target.data) return;
     update((s) => ({
       vibingWith: isVibing ? s.vibingWith.filter((u) => u !== username) : [...s.vibingWith, username],
     }));
@@ -46,13 +42,11 @@ export function VibeWithButton({
 
   return (
     <Button
-      disabled={busy || (!!session && !live.ready)}
       onClick={toggle}
       aria-pressed={isVibing}
-      title={error ?? undefined}
       className={cn(
         "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold tap active:tap-active",
-        "bg-gradient-vyzun text-primary-foreground",
+        "rv-vibe text-primary-foreground",
         className,
       )}
     >
@@ -61,7 +55,7 @@ export function VibeWithButton({
       ) : (
         <Plus className="h-4 w-4 shrink-0" />
       )}
-      <span className="truncate">{error ?? label}</span>
+      <span className="truncate">{label}</span>
     </Button>
   );
 }

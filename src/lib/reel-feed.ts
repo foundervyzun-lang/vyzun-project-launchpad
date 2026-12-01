@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 export const REEL_CATEGORIES = ["For You", "Vibe With", "Trending", "New", "Comedy"] as const;
 export type ReelCategory = typeof REEL_CATEGORIES[number];
 
-const REEL_FIELDS = "id,creator_id,caption,hashtags,video_url,thumbnail_url,video_path,cover_path,audio_label,views_count,category,duration_seconds";
+const REEL_FIELDS = "id,creator_id,caption,hashtags,video_url,thumbnail_url,video_path,cover_path,audio_label,song_title,artist_name,cover_art,audio_preview_url,views_count,category,duration_seconds";
 export const REEL_MEDIA_BUCKET = "reel-media";
 
 /** Uploaded reels live in a private bucket; viewers get short-lived signed links the database allows them to see. */

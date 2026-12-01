@@ -14,9 +14,9 @@ export function clearNotifications(cache: QueryClient, uid: string) {
   const through = new Date().toISOString();
   cache.setQueryData(readThroughKey(uid), through);
   void cache.cancelQueries({ queryKey: notificationsKey(uid) });
-  cache.setQueryData<Note[]>(notificationsKey(uid), prev => applyReadThrough(prev ?? [], through));
-  // A time boundary preserves genuinely new events that arrive during this request.
-  void Promise.resolve(supabase.from("notifications").update({ is_read: true }).eq("user_id", uid).eq("is_read", false).lte("created_at", through))
+  cache.setQueryData<Note[]>(notificationsKey(uid), prev => (prev ?? []).map(n => (n.is_read ? n : { ...n, is_read: true })));
+  // Mark all unread notifications read in Cloud DB without client-clock skew filtering.
+  void Promise.resolve(supabase.from("notifications").update({ is_read: true }).eq("user_id", uid).eq("is_read", false))
     .then(({ error }) => { if (error) toast.error("Activity read status couldn't sync. Open Activity again to retry."); })
     .catch(() => toast.error("Activity read status couldn't sync. Open Activity again to retry."));
 }

@@ -1246,9 +1246,12 @@ export type Database = {
       }
       reels: {
         Row: {
+          artist_name: string | null
           audio_label: string | null
+          audio_preview_url: string | null
           caption: string
           category: string
+          cover_art: string | null
           cover_path: string | null
           created_at: string
           creator_id: string
@@ -1258,6 +1261,7 @@ export type Database = {
           is_published: boolean
           is_sponsored: boolean
           moderation_state: string
+          song_title: string | null
           tagged_usernames: string[]
           thumbnail_url: string | null
           updated_at: string
@@ -1268,9 +1272,12 @@ export type Database = {
           watch_seconds: number
         }
         Insert: {
+          artist_name?: string | null
           audio_label?: string | null
+          audio_preview_url?: string | null
           caption?: string
           category?: string
+          cover_art?: string | null
           cover_path?: string | null
           created_at?: string
           creator_id: string
@@ -1280,6 +1287,7 @@ export type Database = {
           is_published?: boolean
           is_sponsored?: boolean
           moderation_state?: string
+          song_title?: string | null
           tagged_usernames?: string[]
           thumbnail_url?: string | null
           updated_at?: string
@@ -1290,9 +1298,12 @@ export type Database = {
           watch_seconds?: number
         }
         Update: {
+          artist_name?: string | null
           audio_label?: string | null
+          audio_preview_url?: string | null
           caption?: string
           category?: string
+          cover_art?: string | null
           cover_path?: string | null
           created_at?: string
           creator_id?: string
@@ -1302,6 +1313,7 @@ export type Database = {
           is_published?: boolean
           is_sponsored?: boolean
           moderation_state?: string
+          song_title?: string | null
           tagged_usernames?: string[]
           thumbnail_url?: string | null
           updated_at?: string

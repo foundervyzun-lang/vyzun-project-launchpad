@@ -14,7 +14,17 @@ export type Overlay = {
   x: number; y: number; scale: number; // x/y as 0–1 of the frame, scale 1 = 8% of frame width
   font: FontKey; color: string; glow: boolean;
 };
-export type MusicChoice = { name: string; url: string; start: number; duration: number; peaks: number[] } | null;
+export type MusicChoice = {
+  name: string;
+  url: string;
+  start: number;
+  duration: number;
+  peaks: number[];
+  songTitle?: string;
+  artistName?: string;
+  coverArt?: string;
+  audioPreviewUrl?: string;
+} | null;
 
 export const EXPORT_W = 720;
 export const EXPORT_H = 1280;

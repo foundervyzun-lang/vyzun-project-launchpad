@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Clock, Hash, Play, Search, X } from "lucide-react";
+import { BadgeCheck, Clock, Hash, Play, Search, X } from "lucide-react";
 import { BackButton } from "@/components/vyzun/BackButton";
 import { ChatAvatar } from "@/components/vyzun/ChatAvatar";
 import { supabase } from "@/integrations/supabase/client";
@@ -64,7 +64,7 @@ function SearchPage() {
     queryFn: async () => {
       const like = `%${term}%`;
       const [people, reels] = await Promise.all([
-        supabase.from("profiles").select("id,username,display_name,avatar_url").or(`username.ilike.${like},display_name.ilike.${like}`).limit(10),
+        supabase.from("profiles").select("id,username,display_name,avatar_url,is_verified").or(`username.ilike.${like},display_name.ilike.${like}`).limit(10),
         supabase.from("reels").select("id,caption,hashtags,thumbnail_url,cover_path").eq("is_published", true).eq("moderation_state", "approved").eq("visibility", "public").or(`caption.ilike.${like},hashtags.cs.{${term.toLowerCase()}}`).order("created_at", { ascending: false }).limit(30),
       ]);
       if (people.error || reels.error) throw people.error ?? reels.error;
@@ -93,11 +93,11 @@ function SearchPage() {
           {results.isError && <p className="text-sm text-destructive">Search couldn't connect. Try again.</p>}
           {!d && results.isFetching && Array.from({ length: 4 }).map((_, i) => <div key={i} className="vz-shimmer h-14 rounded-xl" />)}
           {d && !d.people.length && !d.reels.length && !d.posts.length && <p className="py-10 text-center text-sm text-muted-foreground">No results for “{term}”.</p>}
-          {!!d?.people.length && <section aria-label={t("nav.profile")} className="border-b border-glass-border pb-3">{d.people.map(p => (
+          {!!d?.people.length && <section aria-label="Accounts" className="border-b border-glass-border pb-3"><h2 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Accounts</h2>{d.people.map(p => (
             <div key={p.id} className="flex min-w-0 items-center gap-3 py-3">
               <Link to="/profile" search={{ u: p.username }} onClick={() => remember(q)} className="flex min-w-0 flex-1 items-center gap-3">
                 <span className="vz-dp-ring shrink-0"><ChatAvatar username={p.username} avatarUrl={p.avatar_url} className="h-11 w-11 rounded-full border-background" /></span>
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold">{p.display_name}</span><span className="block truncate text-xs text-muted-foreground">@{p.username}</span></span>
+                <span className="min-w-0 flex-1"><span className="flex items-center gap-1 truncate text-sm font-bold"><span className="truncate">{p.display_name}</span>{p.is_verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-cyan" />}</span><span className="block truncate text-xs text-muted-foreground">@{p.username}</span></span>
               </Link>
               {p.id !== session?.user.id && <VibeWithButton username={p.username} className="h-8 max-w-28 shrink-0 flex-none rounded-full px-3 text-xs" />}
             </div>
