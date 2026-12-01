@@ -133,6 +133,7 @@ function ReelsPage() {
   const { reel: targetReel } = Route.useSearch();
   const { session, profile } = useVyzunSession();
   const cache = useQueryClient();
+  const mainRef = useRef<HTMLElement>(null);
   const [category, setCategory] = useState<ReelCategory>("For You");
   const feed = useReelFeed(category, session?.user.id, false, targetReel);
   useEffect(() => { if (targetReel && feed.data?.length) document.getElementById(`reel-${targetReel}`)?.scrollIntoView({ block: "start" }); }, [targetReel, feed.data]);
@@ -255,6 +256,8 @@ function ReelsPage() {
     switch (action) {
       case "active": setActiveId(reel.id); break;
       case "mute": setMuted(m => !m); break;
+      case "unmute": setMuted(false); break;
+      case "forceMute": setMuted(true); break;
       case "like": void like(reel.id, force); break;
       case "fire": void toggleFire(reel.id); break;
       case "comments": setComments(reel.id); break;
@@ -280,7 +283,7 @@ function ReelsPage() {
         <button onClick={() => setStudio(true)} aria-label="Create Reel" title="Create Reel" className="rv-ring-btn rv-create grid h-10 w-10 shrink-0 place-items-center"><Plus className="size-5" /></button>
       </header>
 
-      <main className="relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain">
+      <main ref={mainRef} className="relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain">
         {!reels.length && (
           <section className="relative flex h-[100dvh] w-full snap-start flex-col items-center justify-center gap-4 px-12 text-center">
             <span className="rv-play-ring grid h-24 w-24 place-items-center"><Video className="h-10 w-10" /></span>
@@ -344,7 +347,14 @@ function ReelsPage() {
         onSave={(id, url) => void downloadReel(id, url)}
         onStatus={status}
       />
-      <ReelStudio open={studio} onClose={() => setStudio(false)} />
+      <ReelStudio
+        open={studio}
+        onClose={() => setStudio(false)}
+        onPublished={(reel) => {
+          setActiveId(reel.id);
+          mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
       <ReelCommerce open={products} onClose={() => setProducts(false)} />
       <PaidActionSheet action={paid} onClose={() => setPaid(null)} />
       <ActionDialog title={notice?.title ?? null} description={notice?.text} onClose={() => setNotice(null)} />

@@ -13,10 +13,13 @@ import { SuspenseReveals } from "@/components/vyzun/SuspenseReveals";
 import { MessageSafetyMenu } from "@/components/vyzun/MessageSafetyMenu";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { supabase } from "@/integrations/supabase/client";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { moderateMessage } from "@/lib/message-safety.functions";
 import { BLOCKED_WORDS_MESSAGE, containsBlockedWords, safetyErrorMessage } from "@/lib/safety";
+import { sanitizeText, validateImageFile, validateUploadPath } from "@/lib/sanitize";
+import { isHttpMediaUrl, REEL_MEDIA_BUCKET, resolvePermanentMediaUrl } from "@/lib/reel-feed";
+import { invalidateLocalCache } from "@/lib/local-cache";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/secrets/")({
@@ -47,10 +50,40 @@ function SecretsPage() {
   const { state, update } = useVyzun();
   const { to, tab: initialTab } = Route.useSearch();
   const { session } = useVyzunSession();
+  const queryClient = useQueryClient();
   const moderation = useServerFn(moderateMessage);
   const [posting, setPosting] = useState(false);
   const [framingImage, setFramingImage] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const vibeFeedQuery = useQuery({
+    queryKey: ["vibe-feed"],
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("vibe_feed")
+        .select("id,author_id,body,image_url,is_anonymous,created_at")
+        .neq("moderation_state", "removed")
+        .order("created_at", { ascending: false })
+        .limit(40);
+      if (error) throw error;
+      const rows = data ?? [];
+      const authorIds = [...new Set(rows.filter((r) => !r.is_anonymous).map((r) => r.author_id))];
+      const { data: profiles } = authorIds.length
+        ? await supabase.from("profiles").select("id,username").in("id", authorIds)
+        : { data: [] as { id: string; username: string }[] };
+      const byId = new Map((profiles ?? []).map((p) => [p.id, p.username]));
+      return rows.map((r) => ({
+        id: r.id,
+        author: r.is_anonymous ? "anon" : (byId.get(r.author_id) ?? "creator"),
+        anonymous: r.is_anonymous,
+        body: r.body,
+        image: r.image_url,
+        createdAt: new Date(r.created_at).getTime(),
+        reactions: { vibe: 0, curious: 0, savage: 0, lol: 0 },
+        mine: null as ReactionKey | null,
+      }));
+    },
+  });
   // Secrets auto-expire 24h after arrival (enforced by the database); refresh each minute so expired ones drop off.
   const inbox = useQuery({ queryKey: ["secret-inbox", session?.user.id], enabled: !!session, refetchInterval: 60_000, queryFn: async () => {
     const { data, error } = await supabase.from("secret_messages").select("id,body,hint,created_at").eq("recipient_id", session?.user.id ?? "").eq("is_hidden", false).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(50);
@@ -75,9 +108,16 @@ function SecretsPage() {
   const [draft, setDraft] = useState("");
   const [anon, setAnon] = useState(true);
   const [paid, setPaid] = useState<PaidAction | null>(null);
-  const [image, setImage] = useState<string | null>(null);
+  const [image, setImage] = useState<{ blob: Blob; previewUrl: string } | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => {
+    if (framingImage?.startsWith("blob:")) URL.revokeObjectURL(framingImage);
+  }, [framingImage]);
+  useEffect(() => () => {
+    if (image?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
+  }, [image]);
 
   function react(id: string, key: ReactionKey) {
     setCreating(false);
@@ -96,65 +136,96 @@ function SecretsPage() {
   function pickImage(file: File | undefined) {
     setMediaError(null);
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setMediaError("Please choose a photo.");
+    const problem = validateImageFile(file);
+    if (problem) {
+      setMediaError(problem);
       return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      setMediaError("Photo is larger than 4 MB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => setFramingImage(typeof reader.result === "string" ? reader.result : null);
-    reader.onerror = () => setMediaError("Could not read that photo.");
-    reader.readAsDataURL(file);
+    setFramingImage(URL.createObjectURL(file));
   }
 
   async function applyPostFraming(f: MediaFraming) {
     if (!framingImage) return;
     const img = new Image(); img.src = framingImage; await img.decode();
-    const canvas = document.createElement("canvas"); canvas.width = 720; canvas.height = 720;
+    const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1080;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
-    const r = framedRect(img.naturalWidth, img.naturalHeight, 720, 720, f);
-    ctx.fillRect(0, 0, 720, 720); ctx.drawImage(img, r.x, r.y, r.width, r.height);
-    setImage(canvas.toDataURL("image/jpeg", 0.85));
+    const r = framedRect(img.naturalWidth, img.naturalHeight, 1080, 1080, f);
+    ctx.fillRect(0, 0, 1080, 1080); ctx.drawImage(img, r.x, r.y, r.width, r.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    if (!blob) { setMediaError("Could not prepare that photo."); return; }
+    setImage({ blob, previewUrl: URL.createObjectURL(blob) });
   }
 
   async function post() {
-    const body = draft.trim();
+    const body = sanitizeText(draft, 500);
     if (!body && !image) return;
     if (!session) { setMediaError("Sign in to publish a confession."); return; }
-    if (image) { setMediaError("Photo posts need image moderation before public publishing; please post text for now."); return; }
-    if (containsBlockedWords(body)) { setMediaError(BLOCKED_WORDS_MESSAGE); return; }
+    if (body && containsBlockedWords(body)) { setMediaError(BLOCKED_WORDS_MESSAGE); return; }
     setPosting(true);
     let postId = "";
-    try { const safe = await moderation({ data: { body } }); if (!safe.allowed) { setMediaError("Bullying or hate speech is prohibited."); return; }
-      const { data: saved, error } = await supabase.from("vibe_feed").insert({ author_id: session.user.id, body, is_anonymous: anon, moderation_state: "clean" }).select("id").single();
+    let uploadedImageUrl: string | null = null;
+    try {
+      if (body) {
+        const safe = await moderation({ data: { body } });
+        if (!safe.allowed) { setMediaError("Bullying or hate speech is prohibited."); return; }
+      }
+      const id = crypto.randomUUID();
+      if (image) {
+        const path = `${session.user.id}/posts/${id}.jpg`;
+        if (!validateUploadPath(session.user.id, path)) {
+          setMediaError("Invalid photo upload path.");
+          return;
+        }
+        const upload = await supabase.storage.from(REEL_MEDIA_BUCKET).upload(path, image.blob, {
+          contentType: "image/jpeg",
+          cacheControl: "31536000",
+          upsert: false,
+        });
+        if (upload.error) { setMediaError("Photo upload failed. Please try again."); return; }
+        const resolved = await resolvePermanentMediaUrl(REEL_MEDIA_BUCKET, path);
+        if (!isHttpMediaUrl(resolved)) { setMediaError("Could not publish photo link. Please try again."); return; }
+        uploadedImageUrl = resolved;
+      }
+      const { data: saved, error } = await supabase
+        .from("vibe_feed")
+        .insert({ id, author_id: session.user.id, body, image_url: uploadedImageUrl, is_anonymous: anon, moderation_state: "clean" })
+        .select("id")
+        .single();
       if (error || !saved) { setMediaError(safetyErrorMessage(error) ?? "Post could not be published."); return; }
       postId = saved.id;
     }
-    catch { setMediaError("Safety checks are unavailable. Post was not published."); return; }
+    catch { setMediaError("Could not publish right now. Please try again."); return; }
     finally { setPosting(false); }
+    const createdPost = {
+      id: postId,
+      author: anon ? "anon" : state.profile.username,
+      anonymous: anon,
+      body,
+      image: uploadedImageUrl,
+      createdAt: Date.now(),
+      reactions: { vibe: 0, curious: 0, savage: 0, lol: 0 },
+      mine: null as ReactionKey | null,
+    };
     update((s) => ({
-      feed: [
-        {
-          id: postId,
-          author: anon ? "anon" : s.profile.username,
-          anonymous: anon,
-          body,
-          image,
-          createdAt: Date.now(),
-          reactions: { vibe: 0, curious: 0, savage: 0, lol: 0 },
-          mine: null,
-        },
-        ...s.feed,
-      ],
+      feed: [createdPost, ...s.feed.filter((p) => p.id !== postId)],
     }));
+    invalidateLocalCache("vibe-feed");
+    queryClient.setQueryData<typeof createdPost[]>(["vibe-feed"], (prev) => [createdPost, ...(prev ?? []).filter((p) => p.id !== postId)]);
     setDraft("");
     setImage(null);
     setMediaError(null);
+    setCreating(false);
     if (fileRef.current) fileRef.current.value = "";
   }
+
+  const mergedFeed = (() => {
+    const byId = new Map<string, (typeof state.feed)[number]>();
+    for (const p of vibeFeedQuery.data ?? []) byId.set(p.id, p);
+    for (const p of state.feed) {
+      if (!byId.has(p.id)) byId.set(p.id, p);
+    }
+    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  })();
 
 
   return (
@@ -235,7 +306,7 @@ function SecretsPage() {
 
               {image && (
                 <div className="relative mt-2 overflow-hidden rounded-xl border border-glass-border">
-                  <img src={image} alt="Attached photo preview" className="max-h-56 w-full object-cover" />
+                  <img src={image.previewUrl} alt="Attached photo preview" className="max-h-56 w-full object-cover" />
                   <button
                     onClick={() => {
                       setImage(null);
@@ -288,7 +359,7 @@ function SecretsPage() {
 
 
             <div className="mt-4 space-y-3">
-              {state.feed.map((p) => (
+              {mergedFeed.map((p) => (
                 <article key={p.id} className="glass-card p-4">
                   <div className="flex items-center justify-between"><p className="text-xs text-muted-foreground">
                     {p.anonymous ? "Anonymous" : `@${p.author}`}

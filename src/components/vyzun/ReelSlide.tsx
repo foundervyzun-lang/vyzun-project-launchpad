@@ -25,7 +25,7 @@ export type SlideReel = {
   creator?: { username: string; avatar_url: string | null; is_verified: boolean } | undefined;
 };
 
-export type SlideAction = "mute" | "like" | "fire" | "comments" | "share" | "battle" | "vibe" | "products" | "active" | "manage";
+export type SlideAction = "mute" | "unmute" | "forceMute" | "like" | "fire" | "comments" | "share" | "battle" | "vibe" | "products" | "active" | "manage";
 /** Strict 3-video DOM window: play = currentIndex, preload = currentIndex + 1, prev = currentIndex - 1, poster = unmounted. */
 export type SlideMedia = "play" | "preload" | "prev" | "poster";
 
@@ -45,6 +45,86 @@ type Props = {
 };
 
 const DOUBLE_TAP_MS = 260;
+
+/** Pause every other <video> in the DOM so only the active viewport Reel plays. */
+function pauseOtherVideos(except: HTMLVideoElement | null): void {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll("video").forEach((el) => {
+    if (el !== except && !el.paused) el.pause();
+  });
+}
+
+/**
+ * Dedicated mounted video element for the 3-video virtualized window.
+ * Calls load() cleanly on mount/src change and releases decoder RAM ONLY on true unmount
+ * (when leaving the 3-video window), never during preload -> play transitions.
+ */
+function ReelVideo({
+  videoRef,
+  src,
+  poster,
+  muted,
+  preload,
+  shouldPlay,
+  onBuffering,
+  onPlaying,
+}: {
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  src: string | null;
+  poster: string | null;
+  muted: boolean;
+  preload: "auto" | "metadata";
+  shouldPlay: boolean;
+  onBuffering: (buffering: boolean) => void;
+  onPlaying: () => void;
+}) {
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.playsInline = true;
+    v.setAttribute("webkit-playsinline", "true");
+    if (src) v.load();
+  }, [src, videoRef]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    return () => {
+      if (!v) return;
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    };
+  }, [videoRef]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src ?? undefined}
+      poster={poster ?? undefined}
+      muted={muted}
+      loop
+      playsInline
+      preload={preload}
+      disablePictureInPicture
+      onWaiting={() => { if (shouldPlay) onBuffering(true); }}
+      onStalled={() => { if (shouldPlay) onBuffering(true); }}
+      onCanPlay={() => {
+        onBuffering(false);
+        const v = videoRef.current;
+        if (shouldPlay && v?.paused) {
+          void v.play().catch(() => {
+            if (!v.muted) {
+              v.muted = true;
+              void v.play().catch(() => undefined);
+            }
+          });
+        }
+      }}
+      onPlaying={() => { onBuffering(false); onPlaying(); }}
+      className="absolute inset-0 h-full w-full object-cover"
+    />
+  );
+}
 
 /** One full-screen 9:16 reel: tap to play/pause, double-tap for a neon heart burst. */
 export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, commentCount, fireCount, shareCount, fired, vibing, muted, media, isOwn, onAction }: Props) {
@@ -78,16 +158,17 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
   const [bloom, setBloom] = useState<Record<string, number>>({});
   const pop = (k: string) => setBloom(b => ({ ...b, [k]: (b[k] ?? 0) + 1 }));
 
-  // Report which Reel is on screen; the feed then keeps only it and the next one as real videos.
+  // Dedicated IntersectionObserver (threshold: 0.65) to detect active viewport Reel cleanly.
   const [inView, setInView] = useState(false);
+  const wasInView = useRef(false);
   useEffect(() => {
     const el = section.current;
     if (!el) return;
     const io = new IntersectionObserver(([entry]) => {
-      const visible = !!entry?.isIntersecting && entry.intersectionRatio > 0.6;
+      const visible = !!entry?.isIntersecting && entry.intersectionRatio >= 0.65;
       setInView(visible);
       if (visible) onAction("active", reel);
-    }, { threshold: [0, 0.6, 1] });
+    }, { threshold: 0.65 });
     io.observe(el);
     return () => io.disconnect();
   }, [onAction, reel]);
@@ -97,10 +178,31 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
   const hasSongTrack = !!reel.audio_preview_url;
   useEffect(() => {
     const v = video.current;
-    if (!v) return;
-    if (shouldPlay) void v.play().then(() => setPaused(false)).catch(() => setPaused(true));
-    else { v.pause(); setBuffering(false); }
-  }, [shouldPlay, media]);
+    if (!v) {
+      if (!shouldPlay) wasInView.current = false;
+      return;
+    }
+    if (shouldPlay) {
+      pauseOtherVideos(v);
+      if (!wasInView.current) {
+        try { v.currentTime = 0; } catch { /* ignore unready seek */ }
+        wasInView.current = true;
+      }
+      v.playsInline = true;
+      v.setAttribute("webkit-playsinline", "true");
+      v.muted = muted || hasSongTrack;
+      void v.play().then(() => setPaused(false)).catch(() => {
+        // Browser blocked unmuted autoplay: fall back to muted autoplay and show unmute cue.
+        v.muted = true;
+        if (!muted) onAction("forceMute", reel);
+        void v.play().then(() => setPaused(false)).catch(() => setPaused(true));
+      });
+    } else {
+      wasInView.current = false;
+      v.pause();
+      setBuffering(false);
+    }
+  }, [shouldPlay, media, muted, hasSongTrack, onAction, reel]);
 
   // Keep selected song track synced with Reel playback and mute toggle.
   useEffect(() => {
@@ -114,25 +216,6 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
       if (!shouldPlay) a.currentTime = 0;
     }
   }, [shouldPlay, paused, muted, hasSongTrack, media]);
-
-  // Release video decoder & mobile RAM immediately when this slide leaves the 3-video window.
-  useEffect(() => {
-    if (media === "poster") return;
-    return () => {
-      const v = video.current;
-      if (v) {
-        v.pause();
-        v.removeAttribute("src");
-        v.load();
-      }
-      const a = songAudio.current;
-      if (a) {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      }
-    };
-  }, [media]);
 
   useEffect(() => () => { if (tapTimer.current) clearTimeout(tapTimer.current); }, []);
 
@@ -176,23 +259,15 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
   return (
     <section ref={section} id={`reel-${reel.id}`} className="rv-slide-gpu relative h-[100dvh] w-full snap-start snap-always overflow-hidden">
       {media !== "poster"
-        ? <video
-            ref={video}
-            src={reel.video_url ?? undefined}
-            poster={reel.thumbnail_url ?? undefined}
+        ? <ReelVideo
+            videoRef={video}
+            src={reel.video_url}
+            poster={reel.thumbnail_url}
             muted={muted || hasSongTrack}
-            loop
-            playsInline
             preload={preloadAttr}
-            disablePictureInPicture
-            onWaiting={() => { if (shouldPlay) setBuffering(true); }}
-            onStalled={() => { if (shouldPlay) setBuffering(true); }}
-            onCanPlay={() => {
-              setBuffering(false);
-              if (shouldPlay && video.current?.paused) void video.current.play().catch(() => undefined);
-            }}
-            onPlaying={() => { setBuffering(false); setPaused(false); }}
-            className="absolute inset-0 h-full w-full object-cover"
+            shouldPlay={shouldPlay}
+            onBuffering={setBuffering}
+            onPlaying={() => setPaused(false)}
           />
         : reel.thumbnail_url ? <img src={reel.thumbnail_url} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" /> : null}
       {media !== "poster" && hasSongTrack && (
@@ -206,6 +281,18 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
       {paused && !flash && <span aria-hidden className="rv-mini-play pointer-events-none absolute inset-0 m-auto"><Play /></span>}
       {hearts.map(h => <Heart key={h.id} aria-hidden className="rv-heart-burst pointer-events-none absolute h-28 w-28 fill-current" style={{ left: h.x - 56, top: h.y - 56 }} />)}
       {fire && <span aria-hidden className="fire-burst pointer-events-none absolute inset-0 m-auto grid h-28 w-28 place-items-center text-6xl">🔥</span>}
+
+      {muted && shouldPlay && !paused && (
+        <button
+          type="button"
+          onClick={() => onAction("unmute", reel)}
+          aria-label="Tap to unmute"
+          className="rv-audio absolute left-3 top-[calc(max(10px,env(safe-area-inset-top))+56px)] z-10 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95"
+        >
+          <VolumeX className="h-3.5 w-3.5" />
+          <span>Tap to unmute</span>
+        </button>
+      )}
 
       <button onClick={onToggleMute} aria-label={muted ? "Turn sound on" : "Mute"} className="rv-audio absolute right-3 top-[calc(max(10px,env(safe-area-inset-top))+56px)] z-10 grid h-9 w-9 place-items-center rounded-full">
         {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}

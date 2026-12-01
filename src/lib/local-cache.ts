@@ -124,6 +124,46 @@ function flushLocalStorage(): void {
   }
 }
 
+/** Clears cached queries matching a query-key prefix across In-Memory, LocalStorage, and IndexedDB. */
+export function invalidateLocalCache(prefix: string): void {
+  const removedHashes: string[] = [];
+  for (const [hash, rec] of memoryCache.entries()) {
+    if (rec.key[0] === prefix) {
+      memoryCache.delete(hash);
+      removedHashes.push(hash);
+    }
+  }
+  flushLocalStorage();
+  if (typeof indexedDB === "undefined") return;
+  void openIdb().then((db) => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      const store = tx.objectStore(IDB_STORE);
+      if (removedHashes.length > 0) {
+        for (const h of removedHashes) store.delete(h);
+      } else {
+        const keysReq = store.getAllKeys();
+        const valsReq = store.getAll();
+        keysReq.onsuccess = () => {
+          valsReq.onsuccess = () => {
+            const keys = keysReq.result ?? [];
+            const vals = valsReq.result ?? [];
+            for (let i = 0; i < keys.length; i++) {
+              const v = vals[i] as CacheRecord | undefined;
+              if (v?.key?.[0] === prefix && typeof keys[i] === "string") {
+                store.delete(keys[i] as string);
+              }
+            }
+          };
+        };
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  });
+}
+
 /** Hydrates TanStack Query synchronously from In-Memory + LocalStorage (<10ms), then merges IndexedDB. */
 export function hydrateLocalCache(queryClient: QueryClient): void {
   if (typeof window === "undefined") return;

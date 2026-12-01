@@ -11,7 +11,7 @@ import { useDebounced } from "@/hooks/use-debounced";
 import { BEATS, audioBufferToWav, renderBeat, waveformPeaks } from "@/lib/studio/beats";
 import { captureCover, type MusicChoice, type Overlay, type Segment } from "@/lib/studio/export";
 import { formatTrackLabel, searchItunesSongs, type SongResult } from "@/lib/studio/music-search";
-import { REEL_MEDIA_BUCKET } from "@/lib/reel-feed";
+import { isHttpMediaUrl, prependReelToFeedCache, REEL_MEDIA_BUCKET, resolvePermanentMediaUrl, type FeedReelItem } from "@/lib/reel-feed";
 import { sanitizeText, validateUploadPath, validateVideoFile } from "@/lib/sanitize";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -34,8 +34,8 @@ function pickRecorderMime() {
 }
 
 /** Single entry point for recording, editing and publishing Reels. */
-export function ReelStudio({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { session } = useVyzunSession();
+export function ReelStudio({ open, onClose, onPublished }: { open: boolean; onClose: () => void; onPublished?: (reel: FeedReelItem) => void }) {
+  const { session, profile } = useVyzunSession();
   const [step, setStep] = useState<Step>("camera");
   const [segments, setSegments] = useState<Segment[]>([]);
   const [filter, setFilter] = useState<FilterKey>("none");
@@ -72,7 +72,9 @@ export function ReelStudio({ open, onClose }: { open: boolean; onClose: () => vo
       {step === "publish" && (
         <PublishStep
           segments={segments} filter={filter} overlays={overlays} music={music} setMusic={setMusic} total={total} userId={session?.user.id ?? null}
+          creator={profile ? { id: profile.id, username: profile.username, avatar_url: profile.avatar_url, is_verified: profile.is_verified } : undefined}
           onBack={() => setStep("edit")} onDone={() => { reset(); onClose(); }}
+          {...(onPublished ? { onPublished } : {})}
         />
       )}
     </div>
@@ -596,8 +598,10 @@ function StickerTool({ onAdd }: { onAdd: (o: Overlay) => void }) {
 
 /* ------------------------------ Publish ------------------------------ */
 
-function PublishStep({ segments, filter, overlays, music, setMusic, total, userId, onBack, onDone }: {
-  segments: Segment[]; filter: FilterKey; overlays: Overlay[]; music: MusicChoice; setMusic: React.Dispatch<React.SetStateAction<MusicChoice>>; total: number; userId: string | null; onBack: () => void; onDone: () => void;
+function PublishStep({ segments, filter, overlays, music, setMusic, total, userId, creator, onBack, onDone, onPublished }: {
+  segments: Segment[]; filter: FilterKey; overlays: Overlay[]; music: MusicChoice; setMusic: React.Dispatch<React.SetStateAction<MusicChoice>>; total: number; userId: string | null;
+  creator?: { id: string; username: string; avatar_url: string | null; is_verified: boolean } | undefined;
+  onBack: () => void; onDone: () => void; onPublished?: (reel: FeedReelItem) => void;
 }) {
   const [caption, setCaption] = useState("");
   const [musicOpen, setMusicOpen] = useState(false);
@@ -611,6 +615,7 @@ function PublishStep({ segments, filter, overlays, music, setMusic, total, userI
   const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [published, setPublished] = useState(false);
   const [pendingReelId, setPendingReelId] = useState<string | null>(null);
+  const pendingReelRef = useRef<FeedReelItem | null>(null);
   const review = useServerFn(reviewMyReel);
   const queryClient = useQueryClient();
   const abort = useRef<AbortController | null>(null);
@@ -687,16 +692,44 @@ function PublishStep({ segments, filter, overlays, music, setMusic, total, userI
         if (cover && coverPath) { const c = await supabase.storage.from(REEL_MEDIA_BUCKET).upload(coverPath, cover.blob, { contentType: "image/jpeg" }); if (c.error) throw c.error; }
         setProgress(1);
       } finally { setProgress(null); }
+      const videoUrl = await resolvePermanentMediaUrl(REEL_MEDIA_BUCKET, videoPath);
+      const thumbnailUrl = coverPath ? await resolvePermanentMediaUrl(REEL_MEDIA_BUCKET, coverPath) : null;
+      if (!isHttpMediaUrl(videoUrl)) {
+        await supabase.storage.from(REEL_MEDIA_BUCKET).remove([videoPath, ...(coverPath ? [coverPath] : [])]);
+        throw new Error("video_url_resolution_failed");
+      }
+      const hashtags = extractHashtags(cleanCaption);
+      const durationSeconds = Math.round(total * 100) / 100;
       const { error } = await supabase.from("reels").insert({
-        id, creator_id: userId, caption: cleanCaption, hashtags: extractHashtags(cleanCaption), visibility: privacy, tagged_usernames: tags,
+        id, creator_id: userId, caption: cleanCaption, hashtags, visibility: privacy, tagged_usernames: tags,
         audio_label: music?.name ?? null,
         song_title: music?.songTitle ?? null,
         artist_name: music?.artistName ?? null,
         cover_art: music?.coverArt ?? null,
         audio_preview_url: music?.audioPreviewUrl ?? null,
-        duration_seconds: Math.round(total * 100) / 100, video_path: videoPath, cover_path: coverPath, is_published: true,
+        duration_seconds: durationSeconds, video_path: videoPath, cover_path: coverPath,
+        video_url: videoUrl, thumbnail_url: thumbnailUrl, is_published: true,
       });
       if (error) { await supabase.storage.from(REEL_MEDIA_BUCKET).remove([videoPath, ...(coverPath ? [coverPath] : [])]); throw error; }
+      pendingReelRef.current = {
+        id,
+        creator_id: userId,
+        caption: cleanCaption,
+        hashtags,
+        video_url: videoUrl,
+        thumbnail_url: thumbnailUrl,
+        video_path: videoPath,
+        cover_path: coverPath,
+        audio_label: music?.name ?? null,
+        song_title: music?.songTitle ?? null,
+        artist_name: music?.artistName ?? null,
+        cover_art: music?.coverArt ?? null,
+        audio_preview_url: music?.audioPreviewUrl ?? null,
+        views_count: 0,
+        category: "for-you",
+        duration_seconds: durationSeconds,
+        creator,
+      };
       setPublished(true);
       await runReview(id);
     } catch (e) {
@@ -712,7 +745,12 @@ function PublishStep({ segments, filter, overlays, music, setMusic, total, userI
       const { state } = await review({ data: { id } });
       if (state === "approved") {
         setPendingReelId(null);
-        void queryClient.invalidateQueries({ queryKey: ["reel-feed"] });
+        if (pendingReelRef.current) {
+          prependReelToFeedCache(queryClient, pendingReelRef.current);
+          onPublished?.(pendingReelRef.current);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ["reel-feed"] });
+        }
         setStatus({ tone: "ok", text: privacy === "secret_drop" ? "Saved as a Secret Drop — only you can see it." : privacy === "friends" ? "Live! Your friends can see your Reel now." : "Live! Your Reel is now in the feed." });
       } else if (state === "removed") {
         setPendingReelId(null);
